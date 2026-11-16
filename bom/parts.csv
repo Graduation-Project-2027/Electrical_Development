@@ -1,0 +1,41 @@
+id,subsystem,part,specification,qty,location,status,wiring_section,notes
+P01,Power,Battery,"10S Li-ion hoverboard pack with BMS, 36 V nominal, 42 V full",1,Chassis,specified,2,Drive stops at 33.7 V (BAT_DEAD)
+P02,Power,Main fuse,"Rated 58 V DC or more, MIDI or ANL style, 40 A",1,At battery positive,specified,2,No automotive blade fuses (32 V)
+P03,Power,Main disconnect,XT90-S anti-spark connector as a pull-out loop key,1,Battery feed,specified,2,Do not pull while moving
+P04,Power,5 V buck converter,"Input 60 V or more, output 5.1 V, 8 A or more",1,Power distribution,specified,2,Feeds Pi 5 header pins 2 and 4
+P05,Power,12 V buck converter,"Input 60 V or more, output 12 V, current from lift measurement",1,Power distribution,to choose,7,Size after measuring lift running current
+P06,Power,Converter input fuses,One per converter,2,Converter inputs,to choose,2,
+P07,Power,Lift rail fuse,On the Cytron power input,1,12 V rail,to choose,7,
+P08,Power,Ground distribution point,Bus bar or terminal block at battery negative,1,Power distribution,specified,2,Thick wire
+P09,Power,Pi supply wire,20 AWG or thicker,1,Pi box,specified,2,
+P10,Cabling,RJ45 jack,Panel or PCB mount,4,"Pi box x2, STM32 box x1, HB PCB x1",specified,3,
+P11,Cabling,Cat5e patch cable,"Straight-through, T568B, colour not used for networking",2,Between boxes,specified,3,Label the jacks
+P12,Cabling,Polyfuse,0.75 A,2,"Pi box, 5 V to each jack",specified,3,
+P13,CAN,MCP2515 CAN module,MCP2515 + TJA1050; check crystal (16 or 8 MHz),2,"Pi box, STM32 box",specified,4,Remove the 120 ohm terminator on the Pi box module
+P14,CAN,TJA1050 transceiver,With 120 ohm terminator,1,HB PCB,specified,4,
+P15,CAN,3.3 V level shifting,For MCP2515 SO and INT into the Pi,1,Pi box,to choose,5,Same arrangement as the ROV control PCB
+P16,Controllers,Raspberry Pi 5,8 GB,1,Pi box,specified,5,
+P17,Controllers,WeAct Blackpill,STM32F411CEU6,1,STM32 box,specified,6,
+P18,Controllers,Hoverboard mainboard,STM32F103RCT6 (or GD32F103RCT6),1,Chassis,specified,8,Check latch circuit against the 2015 schematic
+P19,Sensors,IMU,MPU9250 on I2C1,1,Pi box,specified,5,"Flat, x forward, away from motors and the buck inductor"
+P20,Sensors,Lidar,RPLidar A1M8 with CP2102 adapter,2,Front and rear,specified,5,
+P21,Drive,Hub motors,Hoverboard hub motors with hall sensors,2,Chassis,specified,8,
+P22,Safety,E-stop relay,"SRD-05VDC or similar 5 V signal relay, 70 ohm coil",1,HB PCB,specified,8,Contact on the ON SWITCH connector
+P23,Safety,Relay flyback diode,1N4148 or 1N4007,1,HB PCB,specified,8,Cathode on RJ45 pin 3
+P24,Safety,E-stop button,"Normally closed; two NC contacts if a hardwired stop is wanted",1,STM32 box,to choose,9,
+P25,Safety,Relay drive NPN,NPN transistor or PC817 optocoupler,1,STM32 box,specified,6,
+P26,Safety,Relay drive P-MOSFET,"P-channel, source on +5 V",1,STM32 box,specified,6,
+P27,Safety,Resistor 1 kohm,PB12 to NPN base,1,STM32 box,specified,6,
+P28,Safety,Resistor 10 kohm,PB12 pull-down and P-FET gate pull-up,2,STM32 box,specified,6,Make the relay drive fail safe
+P29,Inputs,Resistor 4.7 kohm,Pull-up to 3.3 V on e-stop and limit inputs,3,STM32 box,specified,6,
+P30,Inputs,Capacitor 100 nF,Filter on e-stop and limit inputs,3,STM32 box,specified,6,
+P31,Lift,Lift motor,RS775SH 12 V gearmotor with quadrature encoder,2,Lift,specified,7,
+P32,Lift,Motor driver,Cytron with PWM and DIR inputs (dual-channel such as MDD10A preferred),1,STM32 box,to choose,7,Sets LIFT_SINGLE_CHANNEL
+P33,Lift,Limit switch,Normally closed,2,Lift,to choose,7,Placement sets LIFT_LIMITS
+P34,Lift,Encoder cable,Shielded if longer than about 30 cm,2,Lift,specified,7,
+P35,Indicators,Stack light,"Red, amber, green; common anode; 5 V or 12 V",1,Chassis,to choose,6,Set the V_LIGHT jumper to match
+P36,Indicators,Buzzer,"5 V or 12 V, with a diode if magnetic",1,STM32 box,to choose,6,
+P37,Indicators,Logic-level N-MOSFET,"AO3400, IRLZ44N or 2N7000",4,STM32 box,specified,6,"Red, amber, green, buzzer"
+P38,Indicators,Resistor 100 ohm,Gate series,4,STM32 box,specified,6,
+P39,Indicators,Resistor 10 kohm,Gate to ground,4,STM32 box,specified,6,
+P40,Tools,ST-Link,SWD programmer,1,Bench,specified,8,For the hoverboard and the Blackpill
