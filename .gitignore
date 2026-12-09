@@ -26,3 +26,8 @@ gerbers/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Claude Code and other local assistant files
+.claude/
+CLAUDE.local.md
+*.local.json

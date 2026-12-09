@@ -1,8 +1,8 @@
 # LEVERAGE AMR: electrical design and wiring
 
 This is the wiring reference for the robot: power, the CAN bus, the e-stop chain, the lift, lights
-and buzzer, and the pin-by-pin connections of the three controllers. The pin numbers here are the
-ones compiled into the firmware. If you move a wire, change the matching `#define` and this file
+and buzzer, and the pin-by-pin connections of the controllers. The pin numbers here are the ones
+compiled into the firmware. If you move a wire, change the matching `#define` and this file
 together.
 
 The firmware lives in the
@@ -14,48 +14,47 @@ Paths in `code` below are relative to that repository's root unless a link says 
 | Robot computer | Raspberry Pi 5 (8 GB) | [`RaspberryPi_ROS2`](https://github.com/Graduation-Project-2027/Software_Development/tree/main/RaspberryPi_ROS2) | [`scripts/setup_pi_hardware.sh`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/RaspberryPi_ROS2/scripts/setup_pi_hardware.sh), [`amr_hardware/config/hardware.yaml`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/RaspberryPi_ROS2/src/amr_hardware/config/hardware.yaml) |
 | Body controller (BODY) | WeAct Blackpill STM32F411CEU6 | [`STM32_CANbus_Embedded/Blackpill_CAN_Software`](https://github.com/Graduation-Project-2027/Software_Development/tree/main/STM32_CANbus_Embedded/Blackpill_CAN_Software) | [`include/config.h`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/STM32_CANbus_Embedded/Blackpill_CAN_Software/include/config.h) |
 | Drive | Hoverboard mainboard, STM32F103RCT6 | [`Hoverboard_Firmware`](https://github.com/Graduation-Project-2027/Software_Development/tree/main/Hoverboard_Firmware) (`VARIANT_CAN`) | [`Inc/config.h`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/Hoverboard_Firmware/Inc/config.h), [`Inc/defines.h`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/Hoverboard_Firmware/Inc/defines.h) |
+| IMU node | Bluepill STM32F103C8T6 | not written yet | this file, section 8 |
 
-Nothing in this document has been powered up yet. Section 10 lists what to check on the bench
-before trusting it, and section 11 lists the decisions that are still yours. Record what you
-measure in [../notes/measurements.md](../notes/measurements.md).
+Most of this has not been powered up as a whole. What has worked on the bench so far: the
+hoverboard's CAN link at 1 Mbit/s against a Blackpill with a 16 MHz MCP2515 (`hbtest`, `hbdrive`),
+and both lidars publishing on the Pi. Section 10 lists what to check before trusting the rest, and
+section 11 lists the decisions that are still open. Record what you measure in
+[../notes/measurements.md](../notes/measurements.md).
 
 ## 1. Overview
 
-```text
-                 36 V battery (10S Li-ion, BMS)
-                        |
-                 main fuse, 58 V rated
-                        |
-                 main disconnect (XT90-S loop key)
-                        |
-       +----------------+--------------------+-------------------------+
-       |                |                    |                         |
- hoverboard mainboard   36 V -> 5 V buck     36 V -> 12 V buck         charge port
- (motor bridges,        (logic rail)         (lift rail)
-  always on the bus)        |                    |
-       |                    |                    +--> Cytron driver --> 2 x RS775 lift motors
-       |                    |
-   HB PCB               PI BOX                                STM32 BOX
- +-------------+  RJ45  +--------------------+  RJ45  +--------------------------+
- | TJA1050     |<------>| Pi 5               |<------>| Blackpill F411           |
- | e-stop relay|  CAN   | MCP2515 + TJA1050  |  CAN   | MCP2515 + TJA1050        |
- | 120 ohm     |  5 V   | MPU9250 (I2C)      |  5 V   | 120 ohm                  |
- +-------------+  relay | 2 x RPLidar (USB)  |  relay | e-stop button            |
-        |               | no termination     |        | lights, buzzer           |
-   ON SWITCH            +--------------------+        | lift: PWM/DIR, encoders, |
-   connector                                          | limit switches           |
-                                                      +--------------------------+
+```mermaid
+flowchart LR
+  BAT["Battery 10S<br/>30 to 42 V"] --> F0["Main fuse 40 A<br/>58 V DC"] --> KEY["XT90-S<br/>loop key"]
+  KEY --> MB["Hoverboard<br/>mainboard"]
+  KEY --> LC["Logic converter<br/>36 to 12 V"]
+  KEY --> LFC["Lift converter<br/>36 to 12 V"]
+  KEY --> CHG["Charge port"]
+  LC -->|"12 V"| HUB["HB PCB<br/>hub, no terminator"]
+  PI["Pi box<br/>Pi 5, 2 lidars<br/>120 Ω"] <-->|"RJ45: CAN, 12 V"| HUB
+  HUB <-->|"RJ45: CAN, 12 V, relay"| BODY["STM32 box<br/>Blackpill, lights<br/>120 Ω"]
+  HUB -->|"relay contact"| MB
+  HUB --- IMU["IMU node<br/>Bluepill, MPU9250"]
+  BODY -->|"PWM, DIR"| CY["Cytron"]
+  LFC -->|"12 V"| CY --> M["2 × RS775<br/>lift motors"]
 ```
 
-The Pi box sits in the middle of the CAN bus. The HB PCB and the STM32 box are the two ends, so
-those two carry the 120 Ω terminators and the Pi does not.
+The HB PCB sits roughly in the middle of the robot and in the middle of the CAN bus. The Pi box
+and the STM32 box are the two ends, so those two carry the 120 Ω terminators and the HB PCB does
+not.
+
+The HB PCB is also the power hub. The logic converter next to it makes 12 V, and both cables carry
+that 12 V out to the boxes, where a small converter makes the 5 V each box needs. The lift has its
+own converter, so a stalled lift motor cannot drag down the rail the Pi runs on.
 
 ## 2. Power
 
 ### Battery and main feed
 
 The pack is a 10S lithium-ion hoverboard battery: 42 V full, 36 V nominal, and the hoverboard
-firmware stops driving at 33.7 V (`BAT_DEAD`).
+firmware stops driving at 33.7 V (`BAT_DEAD`). The BMS cuts off lower, around 30 V, so every
+converter on the battery has to keep working from 30 V to 42 V, plus a margin for braking.
 
 - Put the main fuse within a few centimetres of the battery positive. Use a fuse rated for at least
   58 V DC (MIDI or ANL style). Ordinary automotive blade fuses are rated 32 V and can keep arcing
@@ -68,42 +67,105 @@ firmware stops driving at 33.7 V (`BAT_DEAD`).
 
 ### Converters
 
-| Rail | From | Feeds | Size |
-|---|---|---|---|
-| 5 V logic | 36 V | Pi 5, both lidars (through the Pi's USB), CAN modules, Blackpill, relay coil, 5 V lights | 5.1 V, 8 A or more |
-| 12 V lift | 36 V | Cytron driver and the two RS775 motors. Optionally a 12 V stack light | see section 7 |
+```mermaid
+flowchart TD
+  BAT["Battery +, 30 to 42 V"] --> F0["40 A fuse"] --> KEY["XT90-S"]
+  KEY --> MB["Hoverboard mainboard"]
+  KEY --> F1["5 A fuse"] --> LC["Logic converter<br/>15 A module, 12.0 V"]
+  KEY --> F2["15 A fuse"] --> LFC["Lift converter<br/>15 A module, 12.0 V<br/>at the STM32 box"]
+  LFC --> CY["Cytron, 2 × RS775"]
+  LC --> FP["3 A fuse"] -->|"Pi cable, pins 4, 5"| PB["Pi box: 12 to 5 V, 5 A<br/>set to 5.1 V"]
+  PB --> PI5["Pi 5 + 2 lidars<br/>up to 4 A at 5 V"]
+  LC --> FS["1 A fuse"] -->|"STM32 cable, pins 4, 5"| SB["STM32 box: 12 to 5 V, small"]
+  SB --> BL["Blackpill, MCP2515,<br/>TJA1050, relay drive"]
+  FS -.->|"12 V, V_LIGHT jumper"| LT["Stack light, buzzer<br/>under 0.5 A"]
+  LC --> HB5["HB PCB: 12 to 5 V, small"]
+  HB5 --> HBL["2 × TJA1050, Bluepill,<br/>MPU9250"]
+```
 
-Pick converters with an input rating of 60 V or more. The LM2596 (40 V) and XL4005/XL4015 (about
-36 V) modules from the ROV boards are not usable here: a full pack is already 42 V and braking
-pushes it higher. The LM2596HV (57 V) works for small loads. Give each converter its own input
-fuse.
+Two converters run from the battery, and every box makes its own 5 V from 12 V.
+
+| Converter | Module | Input | Output | Feeds | Input fuse (58 V rated) |
+|---|---|---|---|---|---|
+| Logic | 15 A adjustable, 10–55 V in | battery | 12.0 V | HB PCB, then both RJ45 cables | 5 A |
+| Lift | 15 A adjustable, 10–55 V in | battery | 12.0 V | Cytron driver and the two RS775 motors | 15 A |
+| Pi box | 12 V to 5 V, 5 A continuous | 12 V from RJ45 | 5.1 V | Pi 5 and both lidars | 3 A blade fuse is fine at 12 V |
+| STM32 box | small 12 V to 5 V (MP1584, mini-360) | 12 V from RJ45 | 5.0 V | Blackpill, MCP2515, TJA1050, relay drive | |
+| HB PCB | small 12 V to 5 V | 12 V | 5.0 V | both TJA1050s, relay coil, Bluepill and IMU | |
+
+Notes on the modules I could find locally:
+
+- The 15 A adjustable module (10–55 V in, 1–36 V out) is the one to buy, twice. Its input range
+  covers the whole battery curve. Set the output to 12.0 V with no load before connecting
+  anything, then put a drop of glue or nail varnish on the trimmer, because vibration turns it.
+- The 30 A fixed 12 V module is rated for 36–60 V in. The pack spends roughly the second half of its discharge below
+  36 V, so expect it to drop out halfway through a run. Only use it if you test it on a bench
+  supply at 31 V and it still regulates.
+- The LM2596HVS (60 V in, 3 A on paper, about 2 A in practice without a heatsink) is too small
+  for the logic rail, but it works as the 12 V to 5 V converter in the STM32 box or on the HB PCB
+  if you have one spare.
+- With 12 V input, the usual 5 A modules (XL4005, XL4015, the sealed "12 V to 5 V 5 A" car
+  converters) are all usable for the Pi box. The input voltage limit that ruled them out on the
+  battery does not apply any more. Pick one rated 5 A continuous, not 5 A peak, and give an open
+  module a heatsink.
 
 The Pi 5 wants 5.1 V at up to 5 A. Feed it through header pins 2 and 4 (5 V) and 6 and 9 (GND),
-with 20 AWG or thicker. Powered this way it cannot negotiate USB-PD, so it limits its USB ports to
-600 mA in total, which is not enough for two lidar motors. `setup_pi_hardware.sh` writes
-`usb_max_current_enable=1` to lift that limit.
+with 20 AWG or thicker and as short as the box allows. Powered this way it cannot negotiate USB-PD,
+so it limits its USB ports to 600 mA in total, which is not enough for two lidar motors.
+`setup_pi_hardware.sh` writes `usb_max_current_enable=1` to lift that limit.
+
+### Why the lift has its own converter, at the lift
+
+A 775 motor at stall pulls tens of amps, and there are two. If the lift shared the logic
+converter, a stall would push that converter into current limit, the 12 V rail would sag, and the
+Pi would brown out with it. With two converters the worst a stall can do is shut down the lift
+converter, and the lift firmware already stops when an encoder stops moving.
+
+The lift converter goes in or next to the STM32 box, close to the Cytron, and gets its battery
+feed over its own pair of wires (1.5 mm² or thicker) with its own fuse. That keeps the heavy motor
+current in a short loop between the converter and the driver. If the converter sat at the HB PCB
+instead, part of the motor's return current would come back through the thin ground wires of the
+RJ45 cable, which is parallel to the heavy ground. Its input current from the battery is about a
+third of the motor current, because of the 36 V to 12 V ratio.
 
 ### Ground
 
+```mermaid
+flowchart LR
+  BN["Battery −"] ==> STAR["Ground point<br/>near the HB PCB"]
+  STAR ==> MBG["Mainboard"]
+  STAR ==> LCG["Logic converter −"]
+  STAR ==>|"1.5 mm² or thicker"| LFG["Lift converter −"]
+  LFG ==> CYG["Cytron power −"]
+  STAR --- HG["HB PCB ground"]
+  HG ---|"RJ45 6, 7, 8"| PG["Pi box ground"]
+  HG ---|"RJ45 6, 7, 8"| BG["STM32 box ground"]
+```
+
 There is one ground: battery negative. The hoverboard's logic ground is battery negative too. Bring
-the converter grounds and the battery negative together at one distribution point, with thick
-wire, so that motor return current never looks for a path through the thin ground conductors of
-the CAN cables.
+the two converter grounds and the battery negative together at one distribution point near the
+HB PCB, with thick wire, and run the lift converter's ground back to that point in thick wire too.
 
-### 5 V budget (estimates, measure yours)
+### Current budget (estimates, measure yours)
 
-| Load | Current |
-|---|---|
-| Pi 5 under navigation load | 2 to 3 A |
-| 2 × RPLidar A1M8 | about 1 A, more while the motors spin up |
-| 3 × CAN transceiver, MCP2515 ×2, Blackpill | 0.3 A |
-| Relay coil (5 V, 70 Ω) | 0.07 A |
-| Lights and buzzer on 5 V | up to 0.4 A |
+| Load | At 5 V | At 12 V, on the cable |
+|---|---|---|
+| Pi 5 under navigation load | 2 to 3 A | |
+| 2 × RPLidar A1M8 | about 1 A, more while the motors spin up | |
+| Pi box total | up to 4 A | about 2 A |
+| STM32 box: Blackpill, MCP2515, TJA1050 | 0.15 A | 0.1 A |
+| Lights and buzzer, run from 12 V | | up to 0.5 A |
+| HB PCB: 2 × TJA1050, relay coil, Bluepill, IMU | 0.2 A | 0.1 A |
+| Logic converter total | | about 2.7 A, so 1 A from the battery |
 
 ## 3. Cables between the boxes
 
-Both links are ordinary straight-through Cat5e patch cables (T568B at both ends), and both use the
-same pinout, so the two cables are interchangeable.
+Both links are straight-through patch cables (T568B at both ends) with the same pinout, so they are
+interchangeable. You have Cat 6: check it is pure copper and not CCA (copper-clad aluminium).
+Scrape one conductor with a knife; if it shows silver under the copper colour, it is CCA, which
+has about 1.6 times the resistance and cracks at crimps. Stranded patch cable survives
+vibration better than solid installation cable. Use plugs made for Cat 6, since its conductors are
+thicker.
 
 | RJ45 pin | T568B colour | Signal | Notes |
 |---|---|---|---|
@@ -111,8 +173,8 @@ same pinout, so the two cables are interchangeable.
 | 2 | orange | CAN_L | |
 | 3 | white/green | ESTOP_RELAY | 5 V while the drive may be powered, 0 V = stop. Twisted with pin 6 |
 | 6 | green | GND | relay return |
-| 4 | blue | +5 V | both conductors in parallel |
-| 5 | white/blue | +5 V | |
+| 4 | blue | +12 V | both conductors in parallel |
+| 5 | white/blue | +12 V | |
 | 7 | white/brown | GND | both conductors in parallel |
 | 8 | brown | GND | |
 
@@ -121,44 +183,94 @@ Why this layout:
 - CAN gets its own twisted pair.
 - The relay line shares a pair with ground. If that pair is crushed and shorts, the relay drops
   out, which is the safe direction.
-- Each power pair carries a single potential. If someone plugs one of these cables into an
-  Ethernet port, no DC flows through the port's transformers. Still, label the jacks and use a
-  cable colour you don't use for networking. The Pi's own Ethernet jack is right there.
-- The lift's 12 V does not go through these cables. An RJ45 contact is good for about 1.5 A.
+- Each power pair carries one potential. If someone plugs one of these cables into an Ethernet
+  port, no DC flows through the port's transformers. Still, label the jacks and use a cable colour
+  you don't use for networking. The Pi's own Ethernet jack is right there.
+- Sending 12 V instead of 5 V cuts the current by more than half. The Pi cable carries about 2 A,
+  so 1 A per contact, against a rating of about 1.5 A. The voltage lost in a metre of cable is
+  around 0.2 V, which the box converter does not notice.
+- The lift's power does not go through these cables.
 
-In the Pi box the two jacks are wired pin to pin. The Pi's CAN transceiver taps pins 1 and 2 with a
-short stub, the 5 V converter feeds pins 4 and 5 of each jack through a 0.75 A polyfuse, and pin 3
-passes straight from one jack to the other without touching the Pi. Unplugging either cable
-therefore releases the relay and stops the drive.
+On the HB PCB the two jacks are wired pin to pin on pins 1, 2, 3, 6, 7 and 8. Pins 4 and 5 are
+not joined between the jacks: each jack gets its 12 V from the logic converter through its own
+fuse, 3 A for the Pi jack and 1 A for the STM32 jack (polyfuses or blade fuses, both fine at
+12 V). If pins 4 and 5 were joined, a short in one cable would bypass the other jack's fuse. The drive's
+TJA1050 and the IMU node's TJA1050 tap pins 1 and 2 with short traces. Pin 3 comes in from the
+STM32 box and goes to the relay coil. In the Pi box, pin 3 is not connected.
+
+```mermaid
+flowchart LR
+  subgraph JP["Jack to the Pi box"]
+    P12["1, 2: CAN"]
+    P3["3: unused"]
+    P45["4, 5: +12 V"]
+    P678["6, 7, 8: GND"]
+  end
+  subgraph JS["Jack to the STM32 box"]
+    S12["1, 2: CAN"]
+    S3["3: ESTOP_RELAY"]
+    S45["4, 5: +12 V"]
+    S678["6, 7, 8: GND"]
+  end
+  P12 --- S12
+  P12 --- TD["Drive TJA1050"]
+  P12 --- TI["IMU TJA1050"]
+  P3 --- S3
+  S3 --> RC["Relay coil +"]
+  LC["Logic converter 12 V"] --> FA["3 A fuse"] --> P45
+  LC --> FB["1 A fuse"] --> S45
+  P678 --- S678
+  S678 --- G["HB PCB ground"]
+```
+
+If you ever add a third box, give it its own jack on the HB PCB only if the cable is short (under
+30 cm, because the HB PCB is in the middle of the bus and this becomes a stub). Otherwise put two
+jacks in the new box and chain through it.
 
 ## 4. CAN bus
 
+```mermaid
+flowchart LR
+  PI["Pi box<br/>MCP2515 16 MHz + TJA1050<br/>120 Ω fitted"]
+  subgraph HUB["HB PCB, no terminator"]
+    TD["Drive TJA1050<br/>to F103RC pins 61, 62"]
+    TI["IMU TJA1050<br/>to Bluepill PB8, PB9"]
+  end
+  B["STM32 box<br/>MCP2515 16 MHz + TJA1050<br/>120 Ω fitted"]
+  PI ===|"Cat 6, pins 1, 2"| HUB
+  HUB ===|"Cat 6, pins 1, 2"| B
+```
+
 | Node | Controller | Transceiver | Terminator |
 |---|---|---|---|
-| HB PCB | bxCAN inside the STM32F103 | TJA1050 | 120 Ω fitted |
-| Pi box | MCP2515 on SPI0 | TJA1050 | removed |
+| Pi box | MCP2515 on SPI0 | TJA1050 | 120 Ω fitted |
+| HB PCB, drive | bxCAN inside the STM32F103RC | TJA1050 | removed |
+| HB PCB, IMU node | bxCAN inside the STM32F103C8 | TJA1050 | removed |
 | STM32 box | MCP2515 on SPI1 | TJA1050 | 120 Ω fitted |
 
-With the power off, a multimeter across CAN_H and CAN_L should read about 60 Ω.
+Most TJA1050 modules have the 120 Ω resistor soldered on (often marked R2 or 121). Remove it from
+both modules on the HB PCB. With the power off, a multimeter across CAN_H and CAN_L should read
+about 60 Ω. 40 Ω means a third terminator is still fitted.
 
-Bitrate depends on the crystal on your MCP2515 boards. Read the marking on the can:
+Bitrate depends on the crystal on your MCP2515 boards. Both of yours have 16 MHz crystals fitted,
+which gives the project default of 1 Mbit/s. If one ever goes back to 8 MHz:
 
 | Crystal | Bitrate | What to set |
 |---|---|---|
 | 16.000 MHz | 1 Mbit/s (project default) | nothing |
-| 8.000 MHz | 500 kbit/s at most | `CAN_BITRATE 500000` in `Hoverboard_Firmware/Inc/config.h`; 500 kbit/s and 8 MHz in the Blackpill Tool; `--oscillator 8000000 --bitrate 500000` for the Pi script |
+| 8.000 MHz | 500 kbit/s at most | `CAN_BITRATE 500000` in `Hoverboard_Firmware/Inc/config.h`; 500 kbit/s and 8 MHz in the Blackpill Tool; `--oscillator 8000000 --bitrate 500000` for the Pi script; and the IMU node |
 
-All three nodes must use the same bitrate. The Pi and the Blackpill each compute their timing from
-their own crystal, so check both modules.
+All nodes must use the same bitrate.
 
 The hoverboard board has no crystal. It runs from an internal RC oscillator that can be up to
-about 2 % off, so the other two nodes are set up to resynchronise generously (a wide SJW). The
-Linux default is too tight for this, which is why `setup_pi_hardware.sh` sets the bit timing
-explicitly instead of only a bitrate. If the `can_error_counter` in `/hoverboard/status` climbs
-once the board is warm, drop every node to 500 kbit/s. The bus load is about 4 % at that speed.
+about 2 % off, so the other nodes are set up to resynchronise generously (a wide SJW). The Linux
+default is too tight for this, which is why `setup_pi_hardware.sh` sets the bit timing explicitly
+instead of only a bitrate. If the `can_error_counter` in `/hoverboard/status` climbs once the board
+is warm, drop every node to 500 kbit/s.
 
 Frames are listed in
 [`Hoverboard_Firmware/docs/hoverboard_can.dbc`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/Hoverboard_Firmware/docs/hoverboard_can.dbc).
+The IMU frames (0x2A0 to 0x2A2) are a proposal and are not in the DBC yet.
 
 | ID | From → to | Content |
 |---|---|---|
@@ -169,30 +281,45 @@ Frames are listed in
 | 0x022 | BODY → Pi | lift state, height, left/right difference, fault |
 | 0x201 | Pi → drive | wheel speeds, 50 Hz |
 | 0x181, 0x281, 0x381 | drive → Pi | odometry ticks, speed and current, battery and status |
+| 0x2A0 to 0x2A3 | IMU → Pi | orientation, angular rate, acceleration at 100 Hz, magnetometer at 20 Hz (section 8) |
+
+Lower IDs win arbitration. The IMU frames sit below the drive command and the drive feedback, so
+they can never delay them.
+
+Bus load at 1 Mbit/s is about 2 % without the IMU and about 6 % with it at 100 Hz. That is far
+from congested. CAN starts to get uncomfortable for latency somewhere past 50 %.
 
 ## 5. Raspberry Pi 5
 
+```mermaid
+flowchart LR
+  J["RJ45 from HB PCB"] -->|"4, 5: 12 V"| BK["12 to 5 V, 5 A<br/>5.1 V"]
+  BK -->|"header 2, 4 and 6, 9"| PI5["Pi 5"]
+  J <-->|"1, 2: CAN"| T["TJA1050<br/>120 Ω"]
+  T <--> MCP["MCP2515<br/>16 MHz"]
+  MCP <-->|"SPI0: pins 19, 21, 23, 24<br/>INT: pin 22, GPIO25"| PI5
+  PI5 -->|"USB"| LF["/dev/lidar_front"]
+  PI5 -->|"USB"| LR["/dev/lidar_rear"]
+```
+
 | Header pin | GPIO | Connects to |
 |---|---|---|
-| 2, 4 | 5 V | 5 V converter output |
+| 2, 4 | 5 V | Pi box 5 V converter output |
 | 6, 9 | GND | converter ground |
-| 1 | 3V3 | MPU9250 VCC |
-| 3 | GPIO2 (SDA1) | MPU9250 SDA |
-| 5 | GPIO3 (SCL1) | MPU9250 SCL |
-| 14 | GND | MPU9250 GND |
 | 19 | GPIO10 (MOSI) | MCP2515 SI |
 | 21 | GPIO9 (MISO) | MCP2515 SO |
 | 23 | GPIO11 (SCLK) | MCP2515 SCK |
 | 24 | GPIO8 (CE0) | MCP2515 CS |
 | 22 | GPIO25 | MCP2515 INT |
 | 20 | GND | MCP2515 module GND |
-| USB | | front lidar, rear lidar (CP2102 adapter boards) |
+| USB 2 (black) | | front lidar, rear lidar (CP2102 adapter boards) |
 
 The Pi's GPIO is 3.3 V and not 5 V tolerant. SO and INT have to arrive at 3.3 V, the same
 arrangement as on your ROV control PCB.
 
-The MPU9250 sits flat with x forward, y left, z up. Keep it away from the hub motors and from the
-5 V converter's inductor.
+The IMU used to sit on the Pi's I2C bus (pins 1, 3, 5, 14). It moves to the IMU node on the HB
+PCB, which puts it near the middle of the robot and away from the Pi's own converter. Pins 3 and 5
+stay free for anything else on I2C.
 
 Run once on the Pi, then reboot:
 
@@ -200,13 +327,45 @@ Run once on the Pi, then reboot:
 sudo bash RaspberryPi_ROS2/scripts/setup_pi_hardware.sh          # 16 MHz crystal, 1 Mbit/s, INT on GPIO25
 ```
 
-Give the lidars fixed names from `/dev/serial/by-path/` in `hardware.yaml`, otherwise front and
-rear swap depending on which one enumerates first.
+### Lidars
+
+The lidars stay on USB. Their adapter boards are USB to serial at 115200 baud, so the link itself
+is slow and robust. What fails is long, loose cables. Run a USB cable no longer than about 1.5 m
+to each, tie it down near both ends so the plugs cannot work loose, and keep it away from the
+motor phase wires. If one lidar has to be further away than that, a powered USB hub inside the Pi
+box does not help. Move the Pi box or the lidar instead.
+
+The ports do not matter. `setup_pi_hardware.sh` installs a udev rule that reads each lidar's
+serial number and names it `/dev/lidar_front` or `/dev/lidar_rear`, so you can plug them into any
+USB port. To register a replacement head:
+
+```bash
+lidar-id --show                                              # lists ports, serials and roles
+sudo bash RaspberryPi_ROS2/scripts/setup_pi_hardware.sh --lidar <serial> front
+```
 
 ## 6. Body controller (Blackpill STM32F411CEU6)
 
-Power the board through its 5V pin from RJ45 pins 4 and 5. The 3V3 pin is an output of the small
-on-board regulator. It can run the encoders if they work at 3.3 V, and not much else.
+```mermaid
+flowchart LR
+  J["RJ45 from HB PCB"] -->|"4, 5: 12 V"| BK["12 to 5 V"]
+  BK -->|"5V pin"| BP["Blackpill F411"]
+  J <-->|"1, 2: CAN"| T["TJA1050<br/>120 Ω"]
+  T <--> MCP["MCP2515"]
+  MCP <-->|"SPI1: PA4 to PA7"| BP
+  BP -->|"PB12"| RD["Relay driver<br/>NPN + P-FET"]
+  RD -->|"pin 3"| J
+  ES["E-stop button, NC"] -->|"PB13"| BP
+  BP -->|"PB14, PB15, PA8, PB5"| LT["MOSFETs: red, amber,<br/>green, buzzer"]
+  J -.->|"12 V, V_LIGHT"| LT
+  BP -->|"PA2, PA3 PWM<br/>PB8, PB9 DIR"| CY["Cytron"]
+  EN["2 encoders"] -->|"PB6, PB7<br/>PA15, PB3"| BP
+  LS["2 limit switches, NC"] -->|"PB10, PB1"| BP
+```
+
+Power the board through its 5V pin from the STM32 box's small 12 V to 5 V converter, which takes
+its input from RJ45 pins 4 and 5. The 3V3 pin is an output of the small on-board regulator. It can
+run the encoders if they work at 3.3 V, and not much else.
 
 | Pin | Direction | Signal | Connects to |
 |---|---|---|---|
@@ -240,10 +399,21 @@ button) and PB2 (BOOT1) alone.
 
 ### Relay drive (PB12)
 
+```mermaid
+flowchart LR
+  PB12["PB12"] -->|"1 kΩ"| Q1["NPN base<br/>or PC817 LED"]
+  PB12 -->|"10 kΩ pull-down"| G1["GND"]
+  Q1 -->|"collector pulls gate low"| PG["P-FET gate"]
+  V5["+5 V"] -->|"10 kΩ pull-up"| PG
+  V5 --> PS["P-FET source"]
+  PS -.-> PD["P-FET drain"]
+  PD -->|"RJ45 pin 3"| COIL["Relay coil<br/>on the HB PCB"]
+```
+
 PB12 cannot source a relay coil, and a 3.3 V pin cannot switch a 5 V high-side transistor off by
 itself. Use two stages: PB12 through 1 kΩ to an NPN (or the PC817 you used on the ROV power PCB),
-which pulls down the gate of a P-MOSFET whose source is on +5 V and whose drain goes to RJ45 pin 3.
-Add 10 kΩ from PB12 to GND and 10 kΩ from the P-FET gate to +5 V.
+which pulls down the gate of a P-MOSFET whose source is on the box's +5 V and whose drain goes to
+RJ45 pin 3. Add 10 kΩ from PB12 to GND and 10 kΩ from the P-FET gate to +5 V.
 
 Those two resistors are what make the circuit fail safe. While the Blackpill is in reset, being
 flashed, or has been reset by its watchdog, PB12 floats. The pull-down keeps the NPN off, the
@@ -260,9 +430,11 @@ pins.
 
 Each output drives a logic-level N-MOSFET (AO3400, IRLZ44N, or 2N7000 for a small LED): 100 Ω into
 the gate, 10 kΩ from gate to ground, source to ground, drain to the load's negative lead. The
-load's positive lead goes to a `V_LIGHT` terminal that you jumper to 5 V or to the 12 V lift rail,
-depending on the light you buy. A common-anode tower light matches this directly. Put a diode
-across a magnetic buzzer.
+load's positive lead goes to a `V_LIGHT` terminal that you jumper to the box's 5 V or to the 12 V
+from the RJ45 cable, depending on the light you buy. 12 V stack lights are the common kind, and
+running them from 12 V keeps their current off the small 5 V converter. Stay under 0.5 A in total
+so the cable stays within the 1 A fuse. A common-anode tower light matches this directly. Put a
+diode across a magnetic buzzer.
 
 | What you see | Meaning |
 |---|---|
@@ -277,6 +449,21 @@ Type `lamptest` in the Blackpill console to switch everything on for three secon
 
 ## 7. Lift
 
+```mermaid
+flowchart LR
+  LFC["Lift converter, 12 V"] --> CY["Cytron, dual channel"]
+  BP["Blackpill"] -->|"PA2 PWM1, PB8 DIR1"| CY
+  BP -->|"PA3 PWM2, PB9 DIR2"| CY
+  CY -->|"M1A, M1B"| ML["Left RS775"]
+  CY -->|"M2A, M2B"| MR["Right RS775"]
+  ML -.- EL["Left encoder"]
+  MR -.- ER["Right encoder"]
+  EL -->|"PB6, PB7"| BP
+  ER -->|"PA15, PB3"| BP
+  SA["Switch A, left bottom"] -->|"PB10"| BP
+  SB["Switch B, right bottom"] -->|"PB1"| BP
+```
+
 Two RS775SH 12 V gearmotors, one per lead screw, each with a quadrature encoder. One Cytron driver
 with PWM and DIR inputs. Two limit switches.
 
@@ -287,7 +474,7 @@ with PWM and DIR inputs. Two limit switches.
 | GND (logic) | Blackpill GND |
 | M1A/M1B | left motor |
 | M2A/M2B | right motor |
-| power input | 12 V lift rail, through its own fuse |
+| power input | lift converter output, 12 V |
 
 | Encoder wire | Connects to |
 |---|---|
@@ -318,12 +505,13 @@ Two things are configurable because I don't know which you have:
 If you have the choice, a dual-channel driver with one bottom switch per side is the arrangement
 that keeps two independent screws level.
 
-### The 12 V lift rail
+### The lift converter
 
-A stalled 775 motor can pull tens of amps, and there are two of them. Measure the running current
-with a rack on the table before buying the 36 V to 12 V converter, and choose one with current
-limiting. Until then, keep `LIFT_MAX_DUTY` low. Most Cytron drivers top out at 30 V, so the driver
-cannot be fed from the battery directly.
+Section 2 covers where it goes and why. Two more things. The 15 A module will not hold two stalled
+775s, and that is fine as long as it protects itself: check its listing for short-circuit
+protection, and if it has a constant-current trimmer, set it to about 12 A. And measure the
+running current with a rack on the table before trusting it. Until then, keep `LIFT_MAX_DUTY`
+low. Most Cytron drivers top out at 30 V, so the driver cannot be fed from the battery directly.
 
 ### Bring-up
 
@@ -338,7 +526,30 @@ cannot be fed from the battery directly.
 6. `lift up`, `lift down`, then try it with a rack and tune `LIFT_MAX_DUTY`, `LIFT_MIN_DUTY` and
    `LIFT_KP`.
 
-## 8. Hoverboard mainboard and the HB PCB
+## 8. Hoverboard mainboard, HB PCB and IMU node
+
+```mermaid
+flowchart LR
+  subgraph HBPCB["HB PCB"]
+    BK["12 to 5 V"]
+    TD["Drive TJA1050"]
+    TI["IMU TJA1050"]
+    RL["Relay"]
+    BLU["Bluepill F103C8"]
+  end
+  CAN["RJ45 pins 1, 2"] --- TD
+  CAN --- TI
+  TD -->|"RXD to pin 61, PB8"| MCU["Mainboard F103RC"]
+  MCU -->|"pin 62, PB9 to TXD"| TD
+  TI <-->|"PB8, PB9"| BLU
+  BLU <-->|"I2C1: PB6, PB7<br/>INT: PB0"| IMU["MPU9250"]
+  P3["RJ45 pin 3"] --> RL
+  RL -->|"COM, NO"| ON["ON SWITCH connector"]
+  ON --> MCU
+  BK --> TD
+  BK --> TI
+  BK --> BLU
+```
 
 | Mainboard point | Connects to |
 |---|---|
@@ -353,27 +564,99 @@ cannot be fed from the battery directly.
 
 PB8 and PB9 are not routed anywhere on the board, so the two CAN wires are soldered to the MCU
 pins themselves (61 and 62, next to the corner at pin 64). Use thin enamelled wire and glue it down
-afterwards. `CAN_PINS 0` selects PA11/PA12 instead, which is no easier to reach.
+afterwards. `CAN_PINS 0` selects PA11/PA12 instead, which is no easier to reach. On the bench, the
+first attempt failed because CAN_H and CAN_L were swapped between the two transceivers. If
+`canscan` on the Blackpill sees nothing at any bitrate, check that first.
 
-The HB PCB holds a TJA1050 with its 120 Ω terminator and the e-stop relay:
+The HB PCB holds the logic hub, the drive's transceiver, the e-stop relay and the IMU node:
 
 | HB PCB part | Wiring |
 |---|---|
-| RJ45 pins 1, 2 | TJA1050 CANH, CANL |
-| RJ45 pins 4, 5 | TJA1050 VCC (5 V) |
+| 2 × RJ45 | pins 1, 2, 3, 6, 7, 8 wired jack to jack. Pins 4, 5 fed separately, see below |
+| logic converter 12 V in | RJ45 pins 4 and 5 of each jack, through its own fuse: 3 A (Pi jack), 1 A (STM32 jack) |
+| small 12 V to 5 V converter | from the 12 V; feeds both TJA1050s, the Bluepill 5V pin and the relay coil |
+| drive TJA1050 CANH, CANL | RJ45 pins 1, 2. Terminator removed |
+| drive TJA1050 VCC | 5 V |
 | RJ45 pins 6, 7, 8 | ground, joined to the mainboard's logic ground at one point |
 | RJ45 pin 3 | relay coil +. Coil − to ground. Diode across the coil, cathode on pin 3 |
 | relay COM, NO | the two pins of the ON SWITCH connector |
 
-The TJA1050's 5 V RXD output can drive PB8 directly, because that pin is 5 V tolerant.
+The TJA1050's 5 V RXD output can drive PB8 on the hoverboard directly, because that pin is 5 V
+tolerant. The relay coil runs from the STM32 box's 5 V through pin 3, not from the HB PCB's own
+5 V, so it only closes while BODY is asking for it.
+
+### IMU node (Bluepill)
+
+A Bluepill with its own TJA1050 reads the IMU, runs the orientation filter, and sends the result
+on CAN. Doing the filter there takes the work off the Pi and gives it a fixed sample rate that
+doesn't depend on Linux scheduling. The node goes on the HB PCB because that is near the middle of
+the robot, where the IMU sees the least sideways acceleration from turning.
+
+| Bluepill pin | Signal | Connects to |
+|---|---|---|
+| 5V | power | HB PCB 5 V |
+| G | ground | HB PCB ground |
+| PB8 | CAN RX (remapped) | TJA1050 RXD. PB8 is 5 V tolerant |
+| PB9 | CAN TX (remapped) | TJA1050 TXD |
+| PB6 | I2C1 SCL | IMU SCL |
+| PB7 | I2C1 SDA | IMU SDA |
+| PB0 | IMU data ready | IMU INT |
+| 3.3 | 3.3 V out | IMU VCC |
+| PA9, PA10 | USART1 | debug console through a USB-serial adapter |
+| SWDIO, SWCLK | SWD | ST-Link, for flashing |
+
+On the STM32F103 the CAN peripheral and USB share the same packet memory and cannot run at the
+same time, so this node has no USB console. Use USART1 for debug output. Check the chip marking
+too: many Bluepills carry a CS32F103 or CKS32F103 clone. Those usually run CAN fine, but if
+yours misbehaves that is the first suspect.
+
+Mount the IMU breakout flat on standoffs with x forward, y left, z up, a few centimetres from the
+converter inductors and away from the motor phase wires. Hard-mount it. Foam lets it rock and
+the filter reads the rocking as tilt.
+
+The board is a real MPU9250, with the AK8963 magnetometer. Read the magnetometer and send it, but
+don't trust it for heading until it has proven itself on the robot. The Earth's horizontal field
+in Cairo is about 33 µT. A wire carrying 40 A makes 80 µT at 10 cm and still 8 µT at 1 m, and
+the hub motors carry permanent magnets and tens of amps that change with every acceleration.
+Indoors, steel racks and floor rebar bend the field again as the robot moves past them. You can't
+shield this away: a mu-metal can blocks the Earth's field along with the interference. Hard and
+soft iron calibration removes the part that is fixed to the robot (magnets, steel chassis), not
+the part that follows motor current or the building.
+
+So the plan is: run a 6-axis filter (Mahony or Madgwick) at 200 to 500 Hz on the Bluepill. Roll
+and pitch come out absolute. Yaw drifts slowly, and the EKF on the Pi corrects that with wheel
+odometry and the lidar map, so the Pi fuses the IMU's yaw rate and not its absolute yaw. The lidar
+map already gives absolute heading to about a degree. Then test the magnetometer: calibrate it
+with the robot fully built, drive laps with the motors loaded, and compare its heading with the
+map's. If it stays within a few degrees, fuse it as well with a loose covariance. If it swings
+by tens of degrees near the racks or when the wheels accelerate, leave it out.
+
+Proposed frames, 100 Hz each, all little-endian like the rest of the bus:
+
+| ID | Bytes 0–1 | Bytes 2–3 | Bytes 4–5 | Bytes 6–7 |
+|---|---|---|---|---|
+| 0x2A0 | quaternion w | x | y | z (all int16, value / 16384) |
+| 0x2A1 | gyro x | gyro y | gyro z (int16, rad/s / 1000) | sample counter (uint16) |
+| 0x2A2 | accel x | accel y | accel z (int16, m/s² / 1000) | status (uint8), counter low byte (uint8) |
+| 0x2A3 | mag x | mag y | mag z (int16, µT / 10, calibrated) | counter low byte (uint8), spare. 20 Hz is enough |
+
+I'd send a quaternion, not Euler angles. `sensor_msgs/Imu` wants a quaternion, and Euler angles
+jump at ±180°. The GUI can still show roll, pitch and yaw by converting on the Pi.
+
+On timestamps: the Bluepill's clock has no relation to the Pi's clock, so a timestamp from the
+Bluepill cannot go straight into a ROS message. A frame takes about 0.13 ms on the wire, so the
+Pi stamps each sample when it arrives (SocketCAN gives a kernel receive time) and that is accurate
+to well under a millisecond. The sample counter is what the Bluepill contributes: it lets the Pi
+match the three frames of one sample and notice a dropped one. If you ever need true sensor-time
+stamps, add a sync frame from the Pi later. The node does not need one to start.
 
 ### Why the relay goes on the ON SWITCH connector
 
 In the mainboard schematic
 ([../references/hoverboard/20150722_hoverboard_sch.pdf](../references/hoverboard/20150722_hoverboard_sch.pdf),
-sheets 11 and 12) the battery is connected to the motor bridges permanently. The power button only enables the
-small supply that feeds the gate drivers and the MCU. Closing the button's contact turns that
-supply on, and without it the bridges cannot switch.
+sheets 11 and 12) the battery is connected to the motor bridges permanently. The power button only
+enables the small supply that feeds the gate drivers and the MCU. Closing the button's contact turns
+that supply on, and without it the bridges cannot switch.
 
 So the e-stop relay does not need to break the 40 A battery line. It replaces the push button and
 switches about a milliamp. An SRD-05VDC or any small signal relay is fine. With the relay open the
@@ -382,11 +665,37 @@ MCU and gate drive are dead and the motors cannot be driven.
 This needs firmware support, which is `POWER_SWITCH_EXTERNAL` in `Inc/config.h` (on by default for
 `VARIANT_CAN`). With it the firmware never holds its own power latch, leaves the latch pin
 floating, ignores the "button" (which now reads as held down for good) and never powers itself off
-for inactivity. The stock firmware would sit at boot waiting for the button to be released.
+for inactivity. The stock firmware would sit at boot waiting for the button to be released, and
+would switch off the moment you let go of it. That second symptom is what you saw on the bench
+before this was set.
 
 To flash the board, put a jumper on the ON SWITCH connector so it stays powered.
 
 ## 9. Safety chain
+
+```mermaid
+sequenceDiagram
+  participant T as Trip source
+  participant B as BODY (Blackpill)
+  participant H as Hoverboard
+  participant R as Relay
+  T->>B: button, mission control, or Pi silent 500 ms
+  B->>H: 0x010 e-stop = 1
+  B->>B: lift PWM = 0
+  H->>H: brake both wheels to zero
+  H-->>B: 0x281 wheel speeds
+  Note over B: wheels stopped, or 1.5 s,<br/>or 200 ms without drive frames
+  B->>R: PB12 low
+  R->>H: logic supply off
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Running
+  Running --> Braking: trip
+  Braking --> Cut: wheels stopped or timeout
+  Cut --> Running: button released and release from mission control
+```
 
 What stops the robot, in the order things happen:
 
@@ -405,11 +714,15 @@ And when something is broken rather than pressed:
 |---|---|
 | Blackpill firmware hangs | watchdog resets it within 250 ms, PB12 floats, relay opens |
 | Blackpill unpowered or being flashed | relay open |
-| either RJ45 cable unplugged or cut | relay open |
+| STM32 box cable unplugged or cut | relay open, and the hoverboard stops at once (no braking) |
+| Pi box cable unplugged or cut | Pi goes silent, BODY trips after 500 ms and brakes |
+| logic converter fails | everything loses power. The hoverboard's logic supply is fed through the relay, so it stops too |
+| lift converter fails or folds back | lift stops, encoder stall fault; driving is unaffected |
 | e-stop button wire broken | reads as pressed |
 | Pi or the CAN bridge crashes | BODY trips after 500 ms |
 | MCP2515 on BODY fails | BODY sees no commands, trips, opens the relay |
 | hoverboard stops reporting | relay opens 200 ms into a stop |
+| IMU node fails | no effect on the safety chain. Localisation loses the IMU and leans on odometry |
 | lift switch wire broken | reads as actuated. The lift will not drive past it |
 
 Limits you should know about:
@@ -428,28 +741,35 @@ Limits you should know about:
 
 ## 10. First power-up, in this order
 
-1. Battery disconnected. Check 60 Ω across CAN_H/CAN_L, no short from +5 V to ground on either
-   RJ45, and continuity of pin 3 from the STM32 box jack to the HB PCB relay.
-2. Flash the hoverboard with a jumper on its ON SWITCH connector. Remove the jumper: the board
-   must switch off within about a second. Refit it: the board must boot and beep. This is the test
-   of the latch wiring in section 8. If the board stays on with the jumper removed, stop and tell
-   me which board revision you have.
-3. Flash the Blackpill over USB. With no CAN yet its LED flickers fast. Type `status`, `selftest`
+1. Battery disconnected. Check about 60 Ω across CAN_H/CAN_L with both cables plugged in, no
+   short from +12 V to ground on either RJ45, and continuity of pin 3 from the STM32 box jack to
+   the HB PCB relay.
+2. Set both 15 A converters to 12.0 V from a bench supply or the battery, with nothing connected
+   to their outputs. Set the Pi box converter to 5.1 V the same way, before the Pi is on it.
+3. Flash the hoverboard with a jumper on its ON SWITCH connector. Remove the jumper: the board
+   must switch off within about a second. Refit it: the board must boot and beep.
+4. Flash the Blackpill over USB. With no CAN yet its LED flickers fast. Type `status`, `selftest`
    and `lamptest`.
-4. Power the 5 V rail with the motors' battery still disconnected. `candump can0` on the Pi must
-   show 0x011 and 0x022 from BODY.
-5. Press and release the e-stop button and watch the relay and `status`.
-6. Wheels off the ground. Connect the battery. Then follow the first-drive checklist in
+5. Power the logic converter with the lift converter's fuse out. `candump can0` on the Pi must
+   show 0x011 and 0x022 from BODY, and 0x181/0x281/0x381 from the drive once the relay closes.
+6. With the Pi running both lidars and the full stack, run `vcgencmd pmic_read_adc EXT5V_V` and
+   `vcgencmd get_throttled`. You want 4.9 V or more and `throttled=0x0`.
+7. Press and release the e-stop button and watch the relay and `status`.
+8. Wheels off the ground. Follow the first-drive checklist in
    [`RaspberryPi_ROS2/docs/hardware.md`](https://github.com/Graduation-Project-2027/Software_Development/blob/main/RaspberryPi_ROS2/docs/hardware.md#6-first-drive-checklist).
-7. Lift bring-up from section 7, last, and unloaded first.
+9. Fit the lift converter's fuse. Lift bring-up from section 7, last, and unloaded first.
+10. IMU node, once its firmware exists: `candump can0,2A0:7F0` must show 0x2A0 to 0x2A2 at
+    100 Hz each, and tilting the robot by hand must change the quaternion.
 
 ## 11. Still open
 
-- Crystal frequency on your two MCP2515 boards (section 4).
 - Which Cytron driver, and how the two limit switches are placed (section 7).
-- Lift motor current under load, which sizes the 12 V converter.
+- Lift motor current under load, and whether the 15 A lift converter has current limiting.
+- Whether your 15 A modules regulate down to 30 V. Test one on a bench supply.
+- IMU node firmware, the IMU frames in the DBC, and the Pi side: `can_bridge.py` publishing
+  `sensor_msgs/Imu` and the EKF fusing it. The `mpu9250` node in `hardware.launch.py` goes once
+  this works.
 - `LIFT_TRAVEL_COUNTS`, `LIFT_TRAVEL_MM`, wheel radius and wheel separation are placeholders until
   measured.
-- Battery calibration (`BAT_CALIB_REAL_VOLTAGE`, `BAT_CALIB_ADC`) in the hoverboard `config.h` is
-  still the upstream example. The battery percentage is wrong until you calibrate it.
-- Whether the latch circuit on your mainboard matches the 2015 schematic. Step 2 above answers it.
+- Battery calibration in the hoverboard `config.h` was done against one reading (40.4 V). Check it
+  again at a low charge.
