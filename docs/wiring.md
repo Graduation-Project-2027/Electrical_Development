@@ -155,6 +155,7 @@ HB PCB, with thick wire, and run the lift converter's ground back to that point 
 | Pi box total | up to 4 A | about 2 A |
 | STM32 box: Blackpill, MCP2515, TJA1050 | 0.15 A | 0.1 A |
 | Lights and buzzer, run from 12 V | | up to 0.5 A |
+| NeoPixel bars, 40 pixels, own 5 V converter | up to 1.5 A (firmware cap) | about 0.7 A |
 | HB PCB: 2 × TJA1050, relay coil, Bluepill, IMU | 0.2 A | 0.1 A |
 | Logic converter total | | about 2.7 A, so 1 A from the battery |
 
@@ -283,7 +284,7 @@ The IMU frames (0x2A0 to 0x2A2) are a proposal and are not in the DBC yet.
 |---|---|---|
 | 0x010 | Pi or BODY → all | e-stop: 1 latch, 0 release |
 | 0x011 | BODY → Pi | e-stop state, relay, button, cause |
-| 0x020 | Pi → BODY | stack light mode, buzzer |
+| 0x020 | Pi → BODY, lights node | stack light mode, buzzer; mission phase, flags and Pi health for the NeoPixel bars |
 | 0x021 | Pi → BODY | lift command and target height |
 | 0x022 | BODY → Pi | lift state, height, left/right difference, fault |
 | 0x201 | Pi → drive | wheel speeds, 50 Hz |
@@ -404,7 +405,7 @@ run the encoders if they work at 3.3 V, and not much else.
 | PA11, PA12 | | USB | debug console, DFU uploads |
 | PA13, PA14 | | SWD | ST-Link |
 
-Free: PA9, PA10. Leave PA0 (the KEY button) and PB2 (BOOT1) alone.
+Free: PA9. PA10 is the NeoPixel data line if the light bars go on this board (see below). Leave PA0 (the KEY button) and PB2 (BOOT1) alone.
 
 The IMU sits on this board until the IMU node exists. PA8 and PB4 are the only hardware I2C pair
 left on the F411: the other pairs share pins with the lift encoders, the lift direction outputs and
@@ -460,6 +461,40 @@ diode across a magnetic buzzer.
 | red blinking, three beeps | e-stop latched |
 
 Type `lamptest` in the Blackpill console to switch everything on for three seconds.
+
+### NeoPixel light bars
+
+Five WS2812B bars of 8 pixels: front-left, front-right, rear-left, rear-right on the body, and a
+system bar inside, where you can see it while working on the robot. They hang on one data line,
+driven by either the Blackpill (PA10) or the Bluepill (PA7). Both firmwares support it, so pick the
+board that makes the cable shorter. What each scene and each system pixel means is in
+`STM32_CANbus_Embedded/Libraries/amr_lights/README.md` in the software repository.
+
+```mermaid
+flowchart LR
+  MCU["Blackpill PA10<br/>or Bluepill PA7"] --> LS["74AHCT125<br/>on 5 V"]
+  LS -->|"330 Ω"| SYS["system bar"]
+  SYS --> FL["front-left"] --> FR["front-right"] --> RR["rear-right"] --> RL["rear-left"]
+  PSU["5 V, 3 A converter"] --> SYS
+  PSU --> FL
+  PSU --> RR
+```
+
+- Power: a 5 V converter of its own, 3 A, fed from the 12 V or the battery. Don't take it from the
+  MCU boards or the Pi's 5 V. The firmware caps the estimated strip current at 1.5 A
+  (`LIGHTS_MAX_MA`), but a firmware bug or a stuck pixel can still draw more. Feed 5 V and GND into
+  the chain at the start and again at the rear bars, so the far end doesn't dim.
+- A 1000 µF capacitor across 5 V and GND where the power enters the first bar.
+- Data level: the MCUs give 3.3 V. A WS2812B on 5 V needs 3.5 V for a clear high. Use a 74AHCT125
+  (or a 74HCT245) powered from 5 V, close to the MCU. Then 330 Ω in
+  series right before the first DIN.
+- Grounds: the strip ground and the MCU ground must meet. Run the ground wire next to the data wire
+  along the whole chain.
+- Between bars: DOUT of one bar to DIN of the next, with 5 V and GND alongside. A 3-pin JST SM
+  connector per bar makes them easy to swap.
+- Bar orientation doesn't matter for wiring. After the first power-up, type `lights id`. Each bar
+  lights in its own colour with pixel 0 blinking. Correct `LIGHTS_CHAIN` and `LIGHTS_OUTER_FIRST`
+  in the node's `config.h` to match.
 
 ## 7. Lift
 
@@ -791,6 +826,8 @@ Limits you should know about:
 - Whether your 15 A modules regulate down to 30 V. Test one on a bench supply.
 - The IMU node on a real Bluepill. Its firmware builds and the IMU code is proven on the Blackpill,
   but the Bluepill's own CAN controller, I2C and INT pin haven't run yet.
+- The NeoPixel bars: which board drives them, where the 5 V converter sits, and a scope check of
+  the data timing. The firmware is written and tested on the laptop only.
 - `LIFT_TRAVEL_COUNTS`, `LIFT_TRAVEL_MM`, wheel radius and wheel separation are placeholders until
   measured.
 - Battery calibration in the hoverboard `config.h` was done against one reading (40.4 V). Check it
