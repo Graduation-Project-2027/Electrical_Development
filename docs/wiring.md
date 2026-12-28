@@ -180,7 +180,7 @@ The thin grounds are parallel paths, and some of the heavy current does use them
 | Pi box total | up to 4 A | about 2 A |
 | STM32 box: Blackpill, MCP2515, TJA1050, relay coil (about 70 mA, through pin 3) | 0.22 A | 0.1 A |
 | Lights and buzzer, run from 12 V | | up to 0.5 A |
-| NeoPixel bars, 40 pixels, own 5 V converter | up to 1.5 A (firmware cap) | about 0.7 A |
+| NeoPixel bars, 72 pixels, own 5 V converter | up to 1.5 A (firmware cap) | about 0.7 A |
 | Hoverboard end: 2 × TJA1050, Bluepill, IMU | 0.15 A | 0.1 A |
 | Logic converter total | | about 3.4 A (2.7 A without the NeoPixel bars), so about 1.3 A from the battery at 36 V and 1.5 A at 30 V |
 
@@ -538,8 +538,9 @@ Type `lamptest` in the Blackpill console to switch everything on for three secon
 
 ### NeoPixel light bars
 
-Five WS2812B bars of 8 pixels: front-left, front-right, rear-left, rear-right on the body, and a
-system bar inside, where you can see it while working on the robot. They hang on one data line,
+Nine WS2812B modules of 8 pixels, 72 pixels in all: two in series on each corner of the body
+(front-left, front-right, rear-left, rear-right), and one system bar inside, where you can see it
+while working on the robot. They hang on one data line,
 driven by either the Blackpill (PA10) or the Bluepill (PA7). The Blackpill builds them in by
 default. On the Bluepill the FreeRTOS build has them only in `bluepill_128k`, because FreeRTOS and
 the lights together don't fit in the 64 KB a STM32F103C8 promises. That needs a Bluepill whose chip
@@ -570,8 +571,9 @@ flowchart LR
   right before the first DIN.
 - Grounds: the strip ground and the MCU ground must meet. Run the ground wire next to the data wire
   along the whole chain.
-- Between bars: DOUT of one bar to DIN of the next, with 5 V and GND alongside. A 3-pin JST SM
-  connector per bar makes them easy to swap.
+- Between bars: DOUT of one bar to DIN of the next, with 5 V and GND alongside. The two modules of a
+  corner are joined the same way with short soldered wires. Give each corner a 3-pin JST SM connector
+  in and one out, so a whole corner can be swapped.
 - Bar orientation doesn't matter for wiring. After the first power-up, type `lights id`. Each bar
   lights in its own colour with pixel 0 blinking. Correct `LIGHTS_CHAIN` and `LIGHTS_OUTER_FIRST`
   in the node's `config.h` to match.

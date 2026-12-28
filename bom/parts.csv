@@ -43,7 +43,7 @@ P41,Power,Logic converter,"15 A adjustable module, 10-55 V in, set to 12.0 V",1,
 P42,Power,Small 12 V to 5 V converter,"MP1584, mini-360 or similar",2,"STM32 box, hoverboard end",specified,2,
 P43,Controllers,Bluepill,STM32F103C8T6,1,Hoverboard end,specified,8,IMU node. 128 KB chip needed for the lights with FreeRTOS
 P44,Indicators,Jack LED resistors,"2.2 kohm (green), 330 ohm (yellow)",2 of each,"Pi box, STM32 box",specified,3,
-P45,Indicators,NeoPixel bar,"WS2812B, 8 pixels",5,"Body x4, inside x1",specified,6,
+P45,Indicators,NeoPixel bar,"WS2812B, 8 pixels",9,"Two per corner x8, inside x1",specified,6,
 P46,Indicators,NeoPixel 5 V converter,"12 V in, 5 V, 3 A, with its own 2 A input fuse",1,Hoverboard end or near the bars,to choose,6,
 P47,Indicators,NeoPixel level shifter,"74AHCT125 or 74HCT245, 330 ohm series, 10 kohm pull-down",1,Next to the board that drives the bars,to choose,6,
 P48,Indicators,NeoPixel capacitor,1000 uF across 5 V and GND,1,First bar,specified,6,
