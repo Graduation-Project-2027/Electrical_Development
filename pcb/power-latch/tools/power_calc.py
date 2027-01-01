@@ -5,7 +5,7 @@ from scipy.ndimage import distance_transform_edt as edt
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'floorplan.py')).read())
-F,_,_=floorplan(59,54); g=.1; NX,NY=600,300
+F,_,_=floorplan(59,56); g=.1; NX,NY=600,300
 import re
 t=open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),'power_latch.kicad_pcb')).read(); Z={}
 for z in re.split(r'\n\t\(zone\b',t)[1:]:
@@ -57,5 +57,5 @@ for n,(a,b) in PATH.items():
     amps=(4.3,5,6.7,10); print(f'{n[1:]:6} {neck:6.1f}   {r*1e3:6.2f}      | '+'  '.join(f'{A}A: {rise(A,neck,.035):5.1f}/{rise(A,neck,.07):4.1f}' for A in amps)+f' | {6.7*r*1e3:5.1f} mV {6.7**2*r:5.2f} W')
 print('IPC-2221 external width for 20 C rise, 1 oz: '+', '.join(f'{A} A -> {need(A,20,.035):.1f} mm' for A in(4.3,5,6.7,10)))
 for w in(.5,): print(f'Signal track {w} mm, 1 oz: {.048*10**.44*((w/.0254)*(.035/.0254))**.725:.1f} A for 10 C rise')
-print('\nMOSFET IRF5210, 60 mOhm max at 25 C, x1.5 when hot'); 
-for A in(1.5,4.3,5,6.7,10): print(f'  {A:4} A: {A*A*.06*1.5:5.1f} W')
+print('\nMOSFET SUP75P05-08: 8 mOhm max at 25 C, 14 mOhm max at 125 C (used here); rise without heatsink at 62.5 C/W'); 
+for A in(1.5,4.3,5,6.7,10): print(f'  {A:4} A: {A*A*.014:5.2f} W, {A*A*.014*62.5:4.0f} C')

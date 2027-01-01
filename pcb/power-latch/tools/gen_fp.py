@@ -25,7 +25,7 @@ block('TerminalBlock_KF128-7.5-3P',(0,7.5,15),(3,3),1.5,(-4.05,-5.3,18.75,5.3),[
 block('TerminalBlock_2xKF128-2.54-2P',(0,2.54,5.08,7.62),(1.8,2.8),1.2,(-1.27,-3.15,8.89,3.15),[('KF128-2.54-2P',1.27),('KF128-2.54-2P',6.35)],'Two Cixi Kefa KF128-2.54-2P side by side')
 make('Package_DIP.pretty/DIP-14_W7.62mm_Socket','DIP-14_W7.62mm_Socket',(2.6,1.6),.9,model='\n\t(model "${KICAD10_3DMODEL_DIR}/Package_DIP.3dshapes/DIP-14_W7.62mm.step" (offset (xyz 0 0 3.4)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))')
 make('Diode_THT.pretty/D_DO-15_P5.08mm_Vertical_CathodeUp','D_DO-15_P5.08mm_Vertical_CathodeUp',(2.6,2.6),1.2)
-make('Connector_PinHeader_2.54mm.pretty/PinHeader_1x03_P2.54mm_Vertical','PinHeader_1x03_P2.54mm',(2.7,1.7),1.0)
+make('Connector_PinHeader_2.54mm.pretty/PinHeader_1x03_P2.54mm_Vertical','PinHeader_1x03_P2.54mm',(2.5,1.7),1.0)   # 2.5: keeps J4 1 mm from the board edge, which KiCad's DRC does not check for pads
 T='Package_TO_SOT_THT.pretty/TO-220-3_Vertical'
 make(T,'TO-220-3_Vertical',(1.8,3),1.1)
 r=lambda l,w,a,b,c,d:f'\n\t(fp_rect (start {a} {b}) (end {c} {d}) (stroke (width {w}) (type solid)) (fill no) (layer "{l}"))'

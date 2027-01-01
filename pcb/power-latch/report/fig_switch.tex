@@ -2,7 +2,7 @@
 \begin{circuitikz}[scale=0.92,transform shape]
 \draw (-3.6,8) node[left]{XT90-S +} to[fuse,l=F1 5\,A] (-1,8) -- (11,8);
 \node[above] at (0.4,8){\net{BAT\_L}};
-\draw (-1,8) to[zzDo,invert,l_=D1 P6KE56A] (-1,5.2) node[ground]{};
+\draw (-1,8) to[zzDo,invert,l_=D1 P6KE51A] (-1,5.2) node[ground]{};
 \draw (0.8,8) to[R,l_=R1 470k,*-*] (0.8,6) to[R,l_=R2 470k] (0.8,3.2) -- (0.8,2.6) node[below]{\net{DRV}};
 \draw (0.8,6) -- (3.2,6);
 \node[right] at (0.85,6.3){\net{N1}};
@@ -13,6 +13,6 @@
 \draw (7.8,8) to[C,l=C2 1$\mu$F (a+b),*-*] (7.8,4);
 \draw (2.2,4)--(9.7,4); \node[below] at (5,4){\net{G1}};
 \node[pigfete,anchor=G](Q1) at (9.9,4){}; \draw (9.7,4)--(Q1.G);
-\draw (Q1.S)|-(11,8); \draw (Q1.D)--++(0,-1.2) coordinate(o); \node[right] at (11.1,4.1){Q1 IRF5210};
+\draw (Q1.S)|-(11,8); \draw (Q1.D)--++(0,-1.2) coordinate(o); \node[right] at (11.1,4.1){Q1 SUP75P05-08};
 \draw (9,4) to[C,l_=C3 2$\times$47\,nF,*-] (9,2)--(9,2)-|(o); \draw (o)|-(12,2) node[right]{\net{SW\_L} to logic converter IN+};
 \end{circuitikz}

@@ -18,7 +18,13 @@ sed -i 's/Plated,PTH/NonPlated,NPTH/; s/MixedPlating,1,2/NonPlated,1,2,NPTH/' $G
 cat >> power_latch_bom.csv <<X
 "Q2 heatsink","Heatsink 20x15x10 mm TO-220","","","for Q2","1","https://makerselectronics.com/product/aluminium-heatsink-20x15x10mm/"
 "U1 socket","DIP-14 IC socket","","","for U1","1","https://makerselectronics.com/product/ic-socket-77-base-14-pin/"
+"S1","16 mm momentary button, 12 V DC white ring","","","S1, off-board","1","https://makerselectronics.com/product/metal-momentary-push-switch-on-off/"
+"F1","Fuse 10x38 mm, 5 A, gPV","","1000 V DC","F1, off-board","1 + 2 spares","solar shop"
+"F2","Fuse 10x38 mm, 10 A, gPV","","1000 V DC","F2, off-board","1 + 2 spares","solar shop"
+"Fuse holders","RT18-32X","","for 10x38 mm","for F1 and F2, off-board","2","https://makerselectronics.com/product/rt18-32x-fuse-holders-500v32a-10x38/"
+"Heatsink and board screws","M3 screws, nuts and standoffs","","","1 for Q2, 3 for the board","4",""
 "J3 (second block)","KF128-2.54-2P","","8 A","J3","1","https://makerselectronics.com/product/terminal-block-2-pin-kf128-2-54mm/"
 X
-printf 'Power latch board, 59 x 54 mm, 2 layers, 1.6 mm, 1 oz copper (2 oz optional).\nNO PLATED HOLES: every hole is non-plated (NPTH).\n' > $G/READ_ME_FIRST.txt
+printf 'Power latch board, 59 x 56 mm, 2 layers, 1.6 mm, 1 oz copper (2 oz optional).\nNO PLATED HOLES: every hole is non-plated (NPTH).\n' > $G/READ_ME_FIRST.txt
+${KICAD_PY:-~/.apps/kicad-mcp/bin/kicad-python} tools/check_fab.py $G || { echo "fab files not packed"; exit 1; }
 rm -f fab/power_latch_$(date +%F).zip; (cd $G && zip -q -X - *) > fab/power_latch_$(date +%F).zip

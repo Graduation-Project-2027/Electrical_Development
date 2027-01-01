@@ -1,5 +1,6 @@
 """ngspice check of the latch. Run with kicad-python (uses KiCad's bundled libngspice). Args: output-csv-prefix
-Generic device models; converter inputs modelled as 470 uF plus a resistor. Schmitt thresholds are the CD40106B typicals at 10 V."""
+Add "kill" as the only argument to check how long KILL must be held with light loads.
+Generic device models, MOSFETs set to the SUP75P05-08 (8 mOhm, 8.5 nF, typical threshold 2 V); converter inputs modelled as 470 uF plus a resistor. Schmitt thresholds are the CD40106B typicals at 10 V."""
 import ctypes as C,glob,os,sys
 def find():
     m=open('/proc/self/maps').read(); roots={l.split()[-1].split('/shared/')[0] for l in m.splitlines() if '/shared/' in l}|set(glob.glob('/tmp/.mount_kicad*'))
@@ -20,18 +21,18 @@ D3{q} {g} {bat} z11
 C2{q} {bat} {g} 1.01u
 C3{q} {g} {out} 23.5n
 M1{q} {out} {g} {bat} {bat} pm
-Cg{q} {bat} {g} 2.7n
+Cg{q} {bat} {g} 8.5n
 CL{q} {out} 0 470u
 RL{q} {out} 0 {rl}
 """
-def run(vb,vp=5.9,vn=3.9,tmax=27,hold=(4,16)):
+def run(vb,vp=5.9,vn=3.9,tmax=27,hold=(4,16),rl=30,kill=(23,.1)):
     vt,vh=(vp+vn)/2,(vp-vn)/2
     inv=lambda k,i,o:f"SL{k} {o} 0 {i} 0 lo\nSH{k} vstb {o} vstb {i} hi\nCO{k} {o} 0 2n\n"
     net=f"""* latch
 Vb batt 0 PWL(0 0 1m {vb})
 VL batt batl 0
 VM batt batm 0
-{sw('batl','swl','g1','n1','a',30)}{sw('batm','swm','g2','n2','b',1000)}
+{sw('batl','swl','g1','n1','a',rl)}{sw('batm','swm','g2','n2','b',1000)}
 D6 gx swl z15
 R5 gx gdrv 220k
 D10 set gy d4148
@@ -59,13 +60,13 @@ R14 press tmr 1meg
 D11 tmr press d4148
 C11 tmr 0 9.4u
 Vc ctl 0 PWL(0 0 1 0 1.001 1 1.15 1 1.151 0 {hold[0]} 0 {hold[0]+.001} 1 {hold[1]} 1 {hold[1]+.001} 0 19 0 19.001 1 19.15 1 19.151 0)
-Vk kill 0 PWL(0 0 23 0 23.001 3.3 23.1 3.3 23.101 0)
+Vk kill 0 PWL(0 0 {kill[0]} 0 {kill[0]+.001} 3.3 {kill[0]+kill[1]} 3.3 {kill[0]+kill[1]+.001} 0)
 .model d4148 D(Is=2.5n N=1.75 Rs=.6 Cjo=4p BV=100)
 .model z10 D(Is=1n N=1.5 Rs=10 BV=10 IBV=100u)
 .model z11 D(Is=1n N=1.5 Rs=10 BV=11 IBV=100u)
 .model z15 D(Is=1n N=1.5 Rs=10 BV=15 IBV=100u)
 .model q3904 NPN(Is=6.7f Bf=200 Vaf=74 Ikf=66m Rb=10 Cje=4.5p Cjc=3.6p Tf=300p)
-.model pm PMOS(Level=1 Vto=-3 Kp=20 Rd=.05)
+.model pm PMOS(Level=1 Vto=-2 Kp=90 Rd=.007)
 .model nm NMOS(Level=1 Vto=1.8 Kp=.25 Rd=2)
 .model nb NMOS(Level=1 Vto=1.1 Kp=.3 Rd=2)
 .model pb SW(Vt=.5 Vh=0 Ron=.1 Roff=1G)
@@ -80,6 +81,14 @@ def cross(t,y,lv,up,t0,t1):
     for i in range(1,len(t)):
         if t0<=t[i]<=t1 and ((y[i-1]<lv<=y[i]) if up else (y[i-1]>=lv>y[i])): return t[i]
 at=lambda t,y,x:min(zip(t,y),key=lambda p:abs(p[0]-x))[1]
+if sys.argv[1:2]==['kill']:   # one process per case: ngspice is single-threaded
+    import subprocess
+    if len(sys.argv)<4:
+        ps=[(rl,ms,subprocess.Popen([sys.executable,__file__,'kill',str(rl),str(ms)],stdout=subprocess.PIPE,text=True)) for rl in(25,360,1e6) for ms in(2,30,100,500)]
+        for rl,ms,p in ps: print(f'{36/rl:5.2f} A load, KILL {ms:3} ms:',p.communicate()[0].strip().splitlines()[-1])
+    else:
+        rl,ms=float(sys.argv[2]),float(sys.argv[3]); t,d=run(36,tmax=4,hold=(8,9),rl=rl,kill=(2,ms/1e3)); print('off' if at(t,d['gdrv'],3.9)<1 else 'TURNS BACK ON')
+    sys.exit()
 for vb,vp,vn,hold in((30,5.9,3.9,(4,16)),(36,5.9,3.9,(4,16)),(42,5.9,3.9,(4,16)),(36,4.6,2.5,(4,16)),(36,7.1,5.2,(4,17))):
     t,d=run(vb,vp,vn,hold=hold); s=d['swl']
     if len(t)<100: print('\n'.join(log[-15:])); sys.exit(1)
