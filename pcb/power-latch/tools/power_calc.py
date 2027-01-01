@@ -26,7 +26,9 @@ PATH={'/BAT_L':(('J1',2),('Q1',3)),'/SW_L':(('Q1',2),('J2',2)),'/BAT_M':(('J1',1
 rise=lambda I,w,t:(I/(.048*((w/.0254)*(t/.0254))**.725))**(1/.44)
 need=lambda I,dT,t:((I/(.048*dT**.44))**(1/.725))*.0254/(t/.0254)
 RHO=1.72e-5*1.2  # ohm mm, copper at ~70 C
-print('Net     neck mm  R mOhm(1oz) | rise above ambient, C (1 oz / 2 oz)            | drop mV, loss W at 15 A')
+print('Net     neck mm  R mOhm(1oz) | rise above ambient, C (1 oz / 2 oz)            | drop mV, loss W at 6.7 A')
+# Converter input current for its full 12 V, 15 A output: 12/Vbat*15
+print('Converter input at full output: '+', '.join(f'{v} V: {12/v*15:.1f} A ideal, {12/v*15/.9:.1f} A at 90 % efficiency' for v in(42,36,30)))
 for n,(a,b) in PATH.items():
     c=np.any([poly(p) for p in Z[n]],axis=0); pa,pb=pin(*a),pin(*b)
     for r,p in((a,pa),(b,pb)): c|=circ(*p,1.5) if r[0][0]=='J' else capsule(*p)
@@ -52,8 +54,8 @@ for n,(a,b) in PATH.items():
         m=free&nb; i=idx[m]; np.add.at(diag,i,1); j=ni[m]; k=j>=0; R+=list(i[k]);C+=list(j[k]);D+=[-1]*k.sum(); np.add.at(B,i[na[m]],1)
     U=np.zeros(c.shape); U[la]=1; U[free]=spsolve(coo_matrix((D+list(diag),(R+list(range(N)),C+list(range(N)))),shape=(N,N)).tocsr(),B)
     I=sum((1-U[free&np.roll(la,sh,ax)]).sum() for ax,sh in((0,1),(0,-1),(1,1),(1,-1))); sq=1/I; r=RHO/.035*sq
-    amps=(5,10,15); print(f'{n[1:]:6} {neck:6.1f}   {r*1e3:6.2f}      | '+'  '.join(f'{A}A: {rise(A,neck,.035):5.1f}/{rise(A,neck,.07):4.1f}' for A in amps)+f' | {15*r*1e3:5.1f} mV {225*r:5.2f} W')
-print('IPC-2221 external width for 20 C rise, 1 oz: '+', '.join(f'{A} A -> {need(A,20,.035):.1f} mm' for A in(5,10,15)))
+    amps=(4.3,5,6.7,10); print(f'{n[1:]:6} {neck:6.1f}   {r*1e3:6.2f}      | '+'  '.join(f'{A}A: {rise(A,neck,.035):5.1f}/{rise(A,neck,.07):4.1f}' for A in amps)+f' | {6.7*r*1e3:5.1f} mV {6.7**2*r:5.2f} W')
+print('IPC-2221 external width for 20 C rise, 1 oz: '+', '.join(f'{A} A -> {need(A,20,.035):.1f} mm' for A in(4.3,5,6.7,10)))
 for w in(.5,): print(f'Signal track {w} mm, 1 oz: {.048*10**.44*((w/.0254)*(.035/.0254))**.725:.1f} A for 10 C rise')
 print('\nMOSFET IRF5210, 60 mOhm max at 25 C, x1.5 when hot'); 
-for A in(2.5,5.5,10,15): print(f'  {A:4} A: {A*A*.06*1.5:5.1f} W')
+for A in(1.5,4.3,5,6.7,10): print(f'  {A:4} A: {A*A*.06*1.5:5.1f} W')

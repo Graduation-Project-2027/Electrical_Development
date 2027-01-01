@@ -7,13 +7,13 @@ Designed and simulated. **Not built or tested yet.**
 The fab's rules (0.5 mm tracks and gaps, 0.6 mm drill, 1 mm to the edge) are in the KiCad project and `power_latch.kicad_dru`.
 
 ## Ordering
-Send the dated zip in `fab/`. Two layers, 1.6 mm, **2 oz copper**, **no plated holes** (NPTH everywhere).
+Send the dated zip in `fab/`. Two layers, 1.6 mm, 1 oz copper (2 oz optional), **no plated holes** (NPTH everywhere).
 
 ## Assembly
 1. **Wire-vias first.** Every bare 0.9 mm hole with a pad on both sides gets a wire soldered on top and bottom, trimmed flush.
 2. SMD parts, top side.
 3. Through-hole parts sit on top and are soldered on the bottom only.
-4. **Reinforce the power copper.** The bare areas on the bottom are BAT_L, BAT_M, SW_L and SW_M. Solder a 1.5 mm2 wire
+4. **Optional: reinforce the power copper** for extra margin. The bare areas on the bottom are BAT_L, BAT_M, SW_L and SW_M. Solder a 1.5 mm2 wire
    from each terminal pin to its MOSFET lead, SW_M and BAT_M first. Keep solder inside each bare area.
 5. Screw the heatsink to Q2. It is live (SW_M): it must not touch Q1's tab, which is SW_L.
 6. Follow the first-test steps in section 8 of the PDF.
@@ -29,17 +29,19 @@ Send the dated zip in `fab/`. Two layers, 1.6 mm, **2 oz copper**, **no plated h
 Pin names are printed on the bottom. Converter negatives go straight to the main ground point, not through this board.
 
 ## Current limits
-`uv run --no-project --with numpy,scipy python tools/power_calc.py` measures the real copper shapes. IPC-2221 rise at the narrowest point:
+The board carries the converters' input current, not their 15 A output: `12 V / Vbat x 15 A` = 4.3 A at 42 V, 5 A at 36 V and 6 A at 30 V
+(6.7 A with 90 % efficiency). `uv run --no-project --with numpy,scipy python tools/power_calc.py` measures the real copper shapes.
+IPC-2221 rise at the narrowest point:
 
-| Net | Fuse | Narrowest | 1 oz | 2 oz |
+| Net | Narrowest | 4.3 A, 1 oz | 6.7 A, 1 oz | 6.7 A, 2 oz |
 |---|---|---|---|---|
-| BAT_L | 5 A | 3.2 mm | 8 C | 3 C |
-| SW_L | 5 A | 2.2 mm, at the Q1 lead only | 14 C | 5 C |
-| BAT_M | 10 A | 5.1 mm | 18 C | 6 C |
-| SW_M | 10 A | 2.2 mm, at the Q2 lead only | 69 C | 22 C |
+| BAT_L | 3.2 mm | 6 C | 15 C | 5 C |
+| SW_L | 2.2 mm, at the Q1 lead only | 10 C | 28 C | 9 C |
+| BAT_M | 5.1 mm | 3 C | 7 C | 2 C |
+| SW_M | 2.2 mm, at the Q2 lead only | 10 C | 28 C | 9 C |
 
-These exclude the wire from step 4. The MOSFETs are the real limit: an IRF5210 loses about 0.2 W at the logic
-converter's 1.5 A, 4 W at the lift converter's full 6.7 A, and 9 W at 10 A. Measure Q2 with a loaded rack.
+1 oz copper is enough. The MOSFETs are the real limit: an IRF5210 loses about 0.2 W at the logic converter's 1.5 A,
+1.7 W at 4.3 A and 4 W at 6.7 A. Measure Q2 with a loaded rack.
 
 ## Rebuild
 Edit the KiCad project directly, then run `tools/outputs.sh` for the PDF, BOM, STEP, renders and fab zip (set `KICAD_CLI` to your `kicad-cli`).

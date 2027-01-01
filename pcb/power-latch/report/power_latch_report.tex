@@ -17,7 +17,7 @@
 \begin{center}
 {\LARGE\bfseries Power latch board: design report}\\[4pt]
 {\large LEVERAGE AMR, Graduation Project 2027}\\[4pt]
-Prepared by A. Ismail Elbrolosy \quad|\quad 1 January 2027 \quad|\quad Board revision r1
+Prepared by A. Ismail Elbrolosy \quad|\quad 1 January 2027 \quad|\quad Board revision r1, report revision 2
 \end{center}
 
 \section{Summary}
@@ -28,6 +28,7 @@ The board connects the battery to the robot's two 12\,V converters when a button
 \begin{center}\begin{tabularx}{\linewidth}{@{}l Y@{}}\toprule
 Board & 59 $\times$ 54\,mm, two layers, no plated holes, 30 hand-soldered wire-vias\\
 Supply & 10S battery, 30 to 42\,V\\
+Current switched & Converter input: 4.3\,A at 42\,V, up to 6.7\,A at 30\,V, for the full 15\,A output at 12\,V\\
 Outputs & \net{SW\_L} to the logic converter (5\,A fuse), \net{SW\_M} to the lift converter (10\,A fuse)\\
 Control & Tap: on in about 70\,ms. Hold: off after about 8\,s (5.6 to 11.3\,s over the chip's tolerance). \net{KILL} high: off in about 6\,ms\\
 Current drawn when off & about 0.8\,mA at 36\,V\\
@@ -38,7 +39,6 @@ Checks passed & Schematic rules, layout rules, and schematic-to-board match: no 
 \begin{enumerate}
 \item Which microcontroller and which two pins connect to J4. The pins named in the circuit document are already taken on the Blackpill.
 \item The lift current with a loaded rack. It decides whether Q2's small heatsink is enough.
-\item Approval to order the board in 2\,oz copper.
 \end{enumerate}
 
 \begin{figure}[H]\centering
@@ -138,7 +138,7 @@ No plated holes. A via is a hole with a wire soldered on both sides & The local 
 Through-hole parts connect on the bottom only & With no plating, the top of a lead cannot be relied on. The body also hides it from the iron\\\addlinespace
 SMD parts on top, beside the other parts & One assembly side, and the bottom stays free for wide power copper\\\addlinespace
 Power copper on the bottom, as filled areas & The terminal and MOSFET leads are soldered there, so the full current never passes through a wire-via\\\addlinespace
-Solder mask left open over the power copper & A 1.5\,mm\textsuperscript{2} wire can be soldered along it, which carries far more than the copper alone\\\addlinespace
+Solder mask left open over the power copper & A 1.5\,mm\textsuperscript{2} wire can be soldered along it, which adds margin. It is optional at the converters' input current\\\addlinespace
 All tracks at least 0.5\,mm, with 0.5\,mm gaps & The fabrication rules require it. It replaces the 0.3\,mm in the circuit document\\\addlinespace
 1\,mm between battery nets and other copper, 0.5\,mm beside the Q1 and Q2 leads & The leads are too close for 1\,mm. Keeping 1\,mm there cut the current path to 1.5\,mm; allowing 0.5\,mm gives 2.2\,mm\\\addlinespace
 J3 is two KF128-2.54 blocks instead of KF126-5.0 & Saves board edge. Rated 8\,A, and it carries only button and LED current\\\addlinespace
@@ -151,31 +151,43 @@ Heatsink on Q2 only & Q2 carries the lift. Q1 carries about 1.5\,A and barely wa
 Every part on the board was listed in stock at Makers Electronics on 1 January 2027. The links are in \texttt{power\_latch\_bom.csv}.
 
 \section{Current and heat}\label{sec:heat}
-\subsection{Copper width}
-The width was measured on the real filled copper, not on the drawing (\texttt{tools/power\_calc.py}). The temperature rise uses the IPC-2221 formula at each net's fuse current.
+\subsection{Design current}
+The board switches the \emph{input} of the converters, not their output. Their 15\,A rating is the output current at 12\,V. The battery voltage is higher, so the input current is lower:
+\[ I_\mathrm{in}=\frac{12\,\mathrm{V}}{V_\mathrm{bat}}\times 15\,\mathrm{A} \]
+\begin{center}\begin{tabular}{@{}lrrr@{}}\toprule
+Battery voltage & 42\,V (full) & 36\,V & 30\,V (empty)\\\midrule
+Input current, ideal converter & \textbf{4.3\,A} & 5.0\,A & 6.0\,A\\
+Input current, 90\,\% efficient converter & 4.8\,A & 5.6\,A & \textbf{6.7\,A}\\\bottomrule
+\end{tabular}\end{center}
+This is for one converter at its full output. The current rises as the battery empties, so the board is checked at 4.3\,A and at the worst case, 6.7\,A. The 90\,\% efficiency is an assumption. The logic converter's real load is far smaller, about 1.5\,A from the battery.
 
-\begin{center}\begin{tabular}{@{}lrlrr@{}}\toprule
-Net & Fuse & Narrowest copper & Rise, 1\,oz & Rise, 2\,oz\\\midrule
-\net{BAT\_L} & 5\,A & 3.2\,mm & 8\degC & 3\degC\\
-\net{SW\_L} & 5\,A & 2.2\,mm, at Q1's middle lead & 14\degC & 5\degC\\
-\net{BAT\_M} & 10\,A & 5.1\,mm & 18\degC & 6\degC\\
-\net{SW\_M} & 10\,A & 2.2\,mm, at Q2's middle lead & \textbf{69\degC} & 22\degC\\\bottomrule
+\subsection{Copper width}
+The width was measured on the real filled copper, not on the drawing (\texttt{tools/power\_calc.py}). The temperature rise uses the IPC-2221 formula for standard 1\,oz copper.
+
+\begin{center}\begin{tabular}{@{}llrrr@{}}\toprule
+Net & Narrowest copper & Rise at 4.3\,A & Rise at 6.7\,A & 6.7\,A on 2\,oz\\\midrule
+\net{BAT\_L} & 3.2\,mm & 6\degC & 15\degC & 5\degC\\
+\net{SW\_L} & 2.2\,mm, at Q1's middle lead & 10\degC & 28\degC & 9\degC\\
+\net{BAT\_M} & 5.1\,mm & 3\degC & 7\degC & 2\degC\\
+\net{SW\_M} & 2.2\,mm, at Q2's middle lead & 10\degC & 28\degC & 9\degC\\\bottomrule
 \end{tabular}\end{center}
 
-The circuit document asks for 5\,mm on \net{SW\_M} and 2.5\,mm on \net{SW\_L}. Both are met except in the last millimetres at the middle MOSFET lead, where the outer leads leave no room. That is why the board needs \textbf{2\,oz copper and the soldered wire}. The figures do not include the wire.
+\textbf{Standard 1\,oz copper is enough.} 2\,oz copper, or a wire soldered along the bare copper, adds margin and is optional.
+
+The circuit document asks for 5\,mm on \net{SW\_M} and 2.5\,mm on \net{SW\_L}. Both are met except in the last millimetres at the middle MOSFET lead, where the outer leads leave no room. The table already includes those points.
 
 \subsection{MOSFET heat}
 Loss is current squared times resistance. The IRF5210 is 60\,m$\Omega$ at most when cool, taken as 90\,m$\Omega$ when hot.
 
 \begin{center}\begin{tabularx}{\linewidth}{@{}Y r r Y@{}}\toprule
 Case & Current & Loss & Result\\\midrule
-Q1, logic converter, from the wiring guide's budget & 1.5\,A & 0.2\,W & About 13\degC{} rise without a heatsink. Fine\\
-Q1 at its fuse rating & 5\,A & 2.3\,W & About 140\degC{} rise. Not allowed to run continuously\\
-Q2, lift converter at full output and 30\,V & 6.7\,A & 4.0\,W & Hot for this small heatsink. Measure it\\
-Q2 at its fuse rating & 10\,A & 9.0\,W & Short peaks only\\\bottomrule
+Q1, logic converter at the wiring guide's load & 1.5\,A & 0.2\,W & About 13\degC{} rise without a heatsink. Fine\\
+Q1, if the logic converter ever ran at full output & 4.3\,A & 1.7\,W & About 100\degC{} rise. Would need a heatsink\\
+Q2, lift converter at full output, full battery & 4.3\,A & 1.7\,W & Needs its heatsink\\
+Q2, lift converter at full output, empty battery & 6.7\,A & 4.0\,W & Hot for this small heatsink. Measure it\\\bottomrule
 \end{tabularx}\end{center}
 
-The ``15\,A'' of the two converter modules is their output current at 12\,V. The battery side carries less than half of that.
+The fuses protect the wiring and do not set the working current. The 5\,A fuse on the logic side is also below that converter's full input current on a low battery, which is fine at its real load.
 
 \section{Board layout}
 \begin{figure}[H]\centering
@@ -194,10 +206,10 @@ J4 STM32 & \net{BTN\_N} (low when pressed, needs the STM32's pull-up), \net{KILL
 
 \section{Building and testing it}
 \begin{enumerate}
-\item Order from the zip in \texttt{fab/}: two layers, 1.6\,mm, 2\,oz copper, \textbf{no plated holes}.
+\item Order from the zip in \texttt{fab/}: two layers, 1.6\,mm, 1\,oz copper (2\,oz optional), \textbf{no plated holes}.
 \item Solder the 30 wire-vias first, on both sides, and trim them flush. Check each one with a multimeter.
 \item Solder the SMD parts on top, then the through-hole parts from the bottom.
-\item Solder a 1.5\,mm\textsuperscript{2} wire along each bare power area, from the terminal pin to the MOSFET lead. Start with \net{SW\_M} and \net{BAT\_M}.
+\item Optional: solder a 1.5\,mm\textsuperscript{2} wire along each bare power area, from the terminal pin to the MOSFET lead. Start with \net{SW\_M} and \net{BAT\_M}.
 \item Screw the heatsink to Q2 and check that it does not touch Q1.
 \item Bench supply at 30\,V, limited to 0.1\,A, on \net{BAT\_L} and \net{BAT\_M}. Expect about 10\,V on \net{VSTB} and about 0\,V on both outputs.
 \item Put 4.7\,k$\Omega$, 1\,W from \net{SW\_L} to GND. Tap: \net{SW\_L} goes to 30\,V and stays. Hold: it switches off after 5 to 12\,s and stays off.

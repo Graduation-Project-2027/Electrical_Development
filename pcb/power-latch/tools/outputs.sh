@@ -20,5 +20,5 @@ cat >> power_latch_bom.csv <<X
 "U1 socket","DIP-14 IC socket","","","for U1","1","https://makerselectronics.com/product/ic-socket-77-base-14-pin/"
 "J3 (second block)","KF128-2.54-2P","","8 A","J3","1","https://makerselectronics.com/product/terminal-block-2-pin-kf128-2-54mm/"
 X
-printf 'Power latch board, 59 x 54 mm, 2 layers, 1.6 mm, 2 oz copper.\nNO PLATED HOLES: every hole is non-plated (NPTH).\n' > $G/READ_ME_FIRST.txt
+printf 'Power latch board, 59 x 54 mm, 2 layers, 1.6 mm, 1 oz copper (2 oz optional).\nNO PLATED HOLES: every hole is non-plated (NPTH).\n' > $G/READ_ME_FIRST.txt
 rm -f fab/power_latch_$(date +%F).zip; (cd $G && zip -q -X - *) > fab/power_latch_$(date +%F).zip
