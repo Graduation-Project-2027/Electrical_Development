@@ -1,0 +1,21 @@
+% Copied from ../power_latch.tex
+\begin{circuitikz}[scale=0.92,transform shape]
+\draw (-0.6,6) node[left]{\net{BAT\_L}} to[R,l=R9 33k] (2,6) -- (5.6,6) node[right]{\net{VSTB} (10\,V)};
+\draw (2,3.6) node[ground]{} to[zDo,l=D8 10\,V,-*] (2,6);
+\draw (3.3,6) to[C,l=C7 4.7$\mu$F,*-] (3.3,3.6) node[ground]{};
+\draw (5.2,6) to[R,l=R10 100k,*-*] (5.2,3.2);
+\draw (5.2,5.6)--(7.25,5.6) to[C,l=C9 330\,nF] (7.25,3.2);
+\draw (5.2,3.2) to[R,l_=R11 1k] (5.2,1) to[push button,l_=S1 (NO)] (5.2,-0.9) node[ground]{};
+\node[below right] at (5.2,3.2){\net{SW\_N}};
+\node[not port,anchor=in](A) at (7.6,3.2){}; \draw (5.2,3.2)--(A.in 1); \node[above] at (A.north){U1A};
+\draw (A.out)--(10.4,3.2) node[circ]{} node[above right]{\net{PRESS}} coordinate(P);
+\draw (P)--(10.4,5.2) to[C,l=C10 2.2$\mu$F] (12.8,5.2)--(16,5.2) node[right]{\net{SET}};
+\draw (13.2,5.2) to[R,l_=R12 470k,*-] (13.2,3.1) node[ground]{};
+\draw (14.9,3.1) node[ground]{} to[D,l_=D9,-*] (14.9,5.2);
+\draw (P)--(10.4,1.1) to[R,l=R14 1M,*-*] (13.2,1.1);
+\draw (13.2,1.1)--(13.2,0) to[D,l=D11] (10.4,0)--(10.4,1.1);
+\draw (14.2,1.1) to[C,l=C11 2$\times$4.7$\mu$F,*-] (14.2,-0.9) node[ground]{};
+\node[not port,anchor=in](B) at (15.2,1.1){}; \draw (13.2,1.1)--(B.in 1); \node[above] at (B.north){U1B};
+\node[not port,anchor=in](C) at (17.6,1.1){}; \draw (B.out)--(C.in 1); \node[above] at (C.north){U1C};
+\draw (C.out)--++(0.3,0) node[right]{\net{FORCE}};
+\end{circuitikz}

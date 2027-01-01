@@ -1,0 +1,236 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,booktabs,tabularx,array,graphicx,caption,enumitem,pdflscape,xcolor,float}
+\usepackage[american,siunitx]{circuitikz}
+\usepackage{pgfplots}\pgfplotsset{compat=1.17}
+\usepackage[colorlinks,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\ctikzset{bipoles/length=0.95cm,tripoles/mos style/arrows}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\setlist{itemsep=2pt,topsep=2pt}\captionsetup{font=small,labelfont=bf}
+\newcommand{\net}[1]{\texttt{\small #1}}
+\newcommand{\degC}{\,\textdegree C}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\definecolor{cA}{HTML}{1F5FA8}\definecolor{cB}{HTML}{C8501E}\definecolor{cC}{HTML}{5A5A5A}
+\hypersetup{pdftitle={Power latch board: design report},pdfauthor={A. Ismail Elbrolosy}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Power latch board: design report}\\[4pt]
+{\large LEVERAGE AMR, Graduation Project 2027}\\[4pt]
+Prepared by A. Ismail Elbrolosy \quad|\quad 1 January 2027 \quad|\quad Board revision r1
+\end{center}
+
+\section{Summary}
+The board connects the battery to the robot's two 12\,V converters when a button is tapped, and disconnects them when the button is held or the STM32 asks for it. This report turns the circuit in \texttt{power\_latch.pdf} into a finished PCB and explains how it works, what was decided and why.
+
+\textbf{Status: designed and checked on the computer. Not built, and not tested on a bench.}
+
+\begin{center}\begin{tabularx}{\linewidth}{@{}l Y@{}}\toprule
+Board & 59 $\times$ 54\,mm, two layers, no plated holes, 30 hand-soldered wire-vias\\
+Supply & 10S battery, 30 to 42\,V\\
+Outputs & \net{SW\_L} to the logic converter (5\,A fuse), \net{SW\_M} to the lift converter (10\,A fuse)\\
+Control & Tap: on in about 70\,ms. Hold: off after about 8\,s (5.6 to 11.3\,s over the chip's tolerance). \net{KILL} high: off in about 6\,ms\\
+Current drawn when off & about 0.8\,mA at 36\,V\\
+Checks passed & Schematic rules, layout rules, and schematic-to-board match: no errors\\\bottomrule
+\end{tabularx}\end{center}
+
+\textbf{Needed from the team lead} (details in section~\ref{sec:open}):
+\begin{enumerate}
+\item Which microcontroller and which two pins connect to J4. The pins named in the circuit document are already taken on the Blackpill.
+\item The lift current with a loaded rack. It decides whether Q2's small heatsink is enough.
+\item Approval to order the board in 2\,oz copper.
+\end{enumerate}
+
+\begin{figure}[H]\centering
+\includegraphics[width=.49\linewidth]{img/3d_front.png}\hfill\includegraphics[width=.49\linewidth]{img/3d_connectors.png}
+\caption{The finished board from the component side (left) and the connector side (right). Every component has a 3D model; the full assembly is in \texttt{power\_latch.step}.}
+\end{figure}
+
+\section{Where it sits in the robot}
+The battery feeds three things through the XT90-S loop key: the hoverboard mainboard, the logic converter and the lift converter. This board sits in the positive wire of the two converters only. The mainboard stays on the battery. It switches off on its own, because the Blackpill loses power and the e-stop relay opens.
+
+The converters' negative wires go straight to the robot's main ground point and do not pass through this board. Its own ground wire carries only control and button-light current.
+
+\section{How the circuit works}
+The circuit has three blocks: a power switch (built twice), a latch that remembers ``on'', and a button timer that tells a tap from a hold.
+
+\subsection{Power switch}
+\begin{figure}[H]\centering\resizebox{\linewidth}{!}{\footnotesize\input{fig_switch.tex}}
+\caption{Power switch for the logic converter. The lift copy is identical, with Q2 and its own parts.}\label{fig:switch}\end{figure}
+
+Q1 is a P-channel MOSFET in the positive wire. It conducts when its gate is pulled well below the battery voltage.
+
+\begin{itemize}
+\item \textbf{Turning on.} The latch pulls \net{DRV} to ground. Current through R2 and D2 pulls the gate \net{G1} down. Zener D3 stops it 11\,V below the battery: enough to turn Q1 fully on, and safely under the 20\,V its gate can take.
+\item \textbf{Soft start.} C3 feeds the rising output back to the gate, which limits how fast the output can rise. The simulated ramp takes about 12\,ms, so the converter's input capacitors charge at about 1\,A instead of with a hard surge. C2 keeps Q1 off at the moment the battery is connected.
+\item \textbf{Turning off.} When \net{DRV} is released, R1 pulls up the base of Q3. Q3 then empties C2 quickly, so Q1 passes through its hot, half-on region fast.
+\item \textbf{Surges.} D1 clips spikes on the battery wire, such as those from motor braking. Q1 and Q2 are 100\,V parts, which leaves a wide margin above the 42\,V battery.
+\end{itemize}
+
+\subsection{Latch}
+\begin{figure}[H]\centering\resizebox{\linewidth}{!}{\footnotesize\input{fig_latch.tex}}
+\caption{Latch. When \net{GDRV} is high, Q5 conducts and both power switches are on.}\label{fig:latch}\end{figure}
+
+\begin{itemize}
+\item \textbf{Set.} A tap sends a short pulse on \net{SET}. It charges \net{GDRV}, Q5 turns on, and both outputs rise.
+\item \textbf{Hold.} Once \net{SW\_L} is up, it keeps \net{GDRV} high through D6 and R5. The circuit now holds itself on without the button.
+\item \textbf{Reset.} Q6 (\net{KILL}, from the STM32) or Q7 (\net{FORCE}, from the timer) shorts \net{GDRV} to ground. Both outputs fall, the feedback disappears, and the circuit stays off.
+\item \textbf{Low voltage.} D6 drops 15\,V, so the latch cannot hold if \net{SW\_L} collapses, for example in a short circuit. It is not a battery protector: it lets go far below the 30\,V at which the battery's own protection acts.
+\end{itemize}
+
+There is only one latch. \net{KILL} resets it directly, so the STM32 needs no second latch to shut the system down.
+
+\subsection{Button and hold timer}
+\begin{figure}[H]\centering\resizebox{\linewidth}{!}{\footnotesize\input{fig_timer.tex}}
+\caption{Button and hold timer, powered from the battery side so it works while the robot is off.}\label{fig:timer}\end{figure}
+
+\begin{itemize}
+\item \textbf{Standby supply.} R9 and D8 make \net{VSTB}, about 10\,V, from the battery. This is the only part that always draws current.
+\item \textbf{Clean press.} C9 filters contact bounce, and the Schmitt-trigger inverter U1A gives a clean \net{PRESS} signal.
+\item \textbf{Tap.} The rising edge of \net{PRESS} passes through C10 as the \net{SET} pulse. A tap while already on changes nothing.
+\item \textbf{Hold.} While the button is down, R14 slowly charges C11. After about 8\,s it crosses U1B's threshold, \net{FORCE} goes high and the latch resets.
+\item \textbf{Release.} D11 empties C11 at once, so the next hold starts from zero. Releasing makes no new \net{SET} pulse, so the robot stays off.
+\item \textbf{Telling the STM32.} Q8 pulls \net{BTN\_N} low while the button is pressed. It is an open drain, so the 10\,V logic never reaches the STM32.
+\end{itemize}
+
+\subsection{Simulation}
+The whole circuit was simulated in ngspice at 30, 36 and 42\,V (\texttt{tools/sim\_latch.py}). Each converter input was modelled as 470\,\textmu F, an assumption, with a 1.2\,A load on the logic side.
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}
+\begin{axis}[name=a,width=.98\linewidth,height=4.6cm,xmin=0,xmax=26,ymin=-2,ymax=46,xlabel={Time (s)},ylabel={SW\_L (V)},grid=major,grid style={gray!20},axis lines=left,label style={font=\small},tick label style={font=\small}]
+\addplot[cA,very thick] table[x=t,y=swl,col sep=comma]{sim_full.csv};
+\addplot[cB,thick] table[x=t,y expr=\thisrow{btn}*6,col sep=comma]{sim_full.csv};
+\addplot[cC,thick] table[x=t,y expr=\thisrow{kill}*2,col sep=comma]{sim_full.csv};
+\node[font=\small,cB,anchor=south] at (axis cs:1.6,6){tap}; \node[font=\small,cB,anchor=south] at (axis cs:10,6){button held};
+\node[font=\small,cA,anchor=south] at (axis cs:12.2,36){off after 8.2 s};
+\node[font=\small,cB,anchor=south] at (axis cs:19.6,6){tap}; \node[font=\small,cC,anchor=south] at (axis cs:23.3,7){KILL};
+\end{axis}
+\end{tikzpicture}
+
+\begin{tikzpicture}
+\begin{axis}[width=.98\linewidth,height=4.4cm,xmin=0,xmax=160,ymin=0,ymax=42,xlabel={Time after pressing the button (ms)},ylabel={SW\_L (V)},grid=major,grid style={gray!20},axis lines=left,label style={font=\small},tick label style={font=\small}]
+\addplot[cA,very thick] table[x expr=(\thisrow{t}-1)*1000,y=swl,col sep=comma]{sim_ramp.csv};
+\node[font=\small,anchor=west,cA] at (axis cs:78,20){12 ms soft start};
+\end{axis}
+\end{tikzpicture}
+\caption{Simulation at 36\,V. Top: tap, hold, second tap, then \net{KILL}. Bottom: the soft start after the first tap.}\end{figure}
+
+\begin{center}\begin{tabular}{@{}lrrr@{}}\toprule
+Battery voltage & 30\,V & 36\,V & 42\,V\\\midrule
+On after pressing & 82\,ms & 70\,ms & 62\,ms\\
+Peak input current, logic side & 1.6\,A & 2.2\,A & 2.6\,A\\
+Off after holding (typical chip) & 8.2\,s & 8.2\,s & 8.2\,s\\
+Off after \net{KILL} & 6\,ms & 6\,ms & 6\,ms\\
+Standby current & 0.60\,mA & 0.79\,mA & 0.97\,mA\\\bottomrule
+\end{tabular}\end{center}
+
+With the 40106's extreme switching thresholds the hold time becomes 5.6 or 11.3\,s, which matches the 5 to 12\,s in the circuit document. The models are generic, so treat these as expected values, not measurements.
+
+\section{Decisions and reasons}
+\subsection{Taken from the circuit document}
+Values, part numbers and the schematic were kept exactly. The capacitors drawn as pairs got their own references in KiCad: C2a/b are C2 and C12, C3a/b are C3 and C13, C4a/b are C4 and C14, C5a/b are C5 and C15, C11a/b are C11 and C16.
+
+\subsection{Made for this board}
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.1cm} Y@{}}\toprule
+Decision & Why\\\midrule
+No plated holes. A via is a hole with a wire soldered on both sides & The local fabrication process does not plate holes. Vias were kept out from under components so that both ends can be reached\\\addlinespace
+Through-hole parts connect on the bottom only & With no plating, the top of a lead cannot be relied on. The body also hides it from the iron\\\addlinespace
+SMD parts on top, beside the other parts & One assembly side, and the bottom stays free for wide power copper\\\addlinespace
+Power copper on the bottom, as filled areas & The terminal and MOSFET leads are soldered there, so the full current never passes through a wire-via\\\addlinespace
+Solder mask left open over the power copper & A 1.5\,mm\textsuperscript{2} wire can be soldered along it, which carries far more than the copper alone\\\addlinespace
+All tracks at least 0.5\,mm, with 0.5\,mm gaps & The fabrication rules require it. It replaces the 0.3\,mm in the circuit document\\\addlinespace
+1\,mm between battery nets and other copper, 0.5\,mm beside the Q1 and Q2 leads & The leads are too close for 1\,mm. Keeping 1\,mm there cut the current path to 1.5\,mm; allowing 0.5\,mm gives 2.2\,mm\\\addlinespace
+J3 is two KF128-2.54 blocks instead of KF126-5.0 & Saves board edge. Rated 8\,A, and it carries only button and LED current\\\addlinespace
+J4 is a 2.54\,mm pin header instead of a screw terminal & It carries only signals to the STM32, and a header takes less room\\\addlinespace
+D1 stands upright & Saves space next to J1, where it must sit\\\addlinespace
+Heatsink on Q2 only & Q2 carries the lift. Q1 carries about 1.5\,A and barely warms (section~\ref{sec:heat})\\\addlinespace
+59 $\times$ 54\,mm & Small, but inside the 60 $\times$ 80\,mm budget and with room for the real terminals and the DIP socket. A 51\,mm version did not route in the attempts made with the full power copper\\\bottomrule
+\end{tabularx}\end{center}
+
+Every part on the board was listed in stock at Makers Electronics on 1 January 2027. The links are in \texttt{power\_latch\_bom.csv}.
+
+\section{Current and heat}\label{sec:heat}
+\subsection{Copper width}
+The width was measured on the real filled copper, not on the drawing (\texttt{tools/power\_calc.py}). The temperature rise uses the IPC-2221 formula at each net's fuse current.
+
+\begin{center}\begin{tabular}{@{}lrlrr@{}}\toprule
+Net & Fuse & Narrowest copper & Rise, 1\,oz & Rise, 2\,oz\\\midrule
+\net{BAT\_L} & 5\,A & 3.2\,mm & 8\degC & 3\degC\\
+\net{SW\_L} & 5\,A & 2.2\,mm, at Q1's middle lead & 14\degC & 5\degC\\
+\net{BAT\_M} & 10\,A & 5.1\,mm & 18\degC & 6\degC\\
+\net{SW\_M} & 10\,A & 2.2\,mm, at Q2's middle lead & \textbf{69\degC} & 22\degC\\\bottomrule
+\end{tabular}\end{center}
+
+The circuit document asks for 5\,mm on \net{SW\_M} and 2.5\,mm on \net{SW\_L}. Both are met except in the last millimetres at the middle MOSFET lead, where the outer leads leave no room. That is why the board needs \textbf{2\,oz copper and the soldered wire}. The figures do not include the wire.
+
+\subsection{MOSFET heat}
+Loss is current squared times resistance. The IRF5210 is 60\,m$\Omega$ at most when cool, taken as 90\,m$\Omega$ when hot.
+
+\begin{center}\begin{tabularx}{\linewidth}{@{}Y r r Y@{}}\toprule
+Case & Current & Loss & Result\\\midrule
+Q1, logic converter, from the wiring guide's budget & 1.5\,A & 0.2\,W & About 13\degC{} rise without a heatsink. Fine\\
+Q1 at its fuse rating & 5\,A & 2.3\,W & About 140\degC{} rise. Not allowed to run continuously\\
+Q2, lift converter at full output and 30\,V & 6.7\,A & 4.0\,W & Hot for this small heatsink. Measure it\\
+Q2 at its fuse rating & 10\,A & 9.0\,W & Short peaks only\\\bottomrule
+\end{tabularx}\end{center}
+
+The ``15\,A'' of the two converter modules is their output current at 12\,V. The battery side carries less than half of that.
+
+\section{Board layout}
+\begin{figure}[H]\centering
+\includegraphics[width=.49\linewidth]{img/top.png}\hfill\includegraphics[width=.49\linewidth]{img/bottom.png}
+\caption{Top (left) and bottom (right, seen from below). The bare copper on the bottom is, from left to right, \net{SW\_L}, \net{SW\_M}, \net{BAT\_M} and \net{BAT\_L}. Pin names are printed next to the connectors.}\label{fig:layout}\end{figure}
+
+J1, J2 and J3 share one edge, so all wires leave on the same side. Q1 and Q2 stand directly behind them to keep the power path short. The heatsink and Q1's tab are on different live nets and must never touch.
+
+\begin{center}\begin{tabularx}{\linewidth}{@{}l Y@{}}\toprule
+Connector & Pins, in order from pin 1 (square pad)\\\midrule
+J1 battery & \net{BAT\_M} (from the 10\,A fuse), \net{BAT\_L} (from the 5\,A fuse), GND (thin wire)\\
+J2 converters & \net{+12V} back from the logic converter for the button ring, \net{SW\_L}, \net{SW\_M}\\
+J3 button & Contact NO, ring $+$, contact C, ring $-$\\
+J4 STM32 & \net{BTN\_N} (low when pressed, needs the STM32's pull-up), \net{KILL} (high switches off), GND\\\bottomrule
+\end{tabularx}\end{center}
+
+\section{Building and testing it}
+\begin{enumerate}
+\item Order from the zip in \texttt{fab/}: two layers, 1.6\,mm, 2\,oz copper, \textbf{no plated holes}.
+\item Solder the 30 wire-vias first, on both sides, and trim them flush. Check each one with a multimeter.
+\item Solder the SMD parts on top, then the through-hole parts from the bottom.
+\item Solder a 1.5\,mm\textsuperscript{2} wire along each bare power area, from the terminal pin to the MOSFET lead. Start with \net{SW\_M} and \net{BAT\_M}.
+\item Screw the heatsink to Q2 and check that it does not touch Q1.
+\item Bench supply at 30\,V, limited to 0.1\,A, on \net{BAT\_L} and \net{BAT\_M}. Expect about 10\,V on \net{VSTB} and about 0\,V on both outputs.
+\item Put 4.7\,k$\Omega$, 1\,W from \net{SW\_L} to GND. Tap: \net{SW\_L} goes to 30\,V and stays. Hold: it switches off after 5 to 12\,s and stays off.
+\item Repeat at 42\,V. Then raise the current limit and connect the logic converter, and the lift converter last.
+\item Run the lift with a full rack and measure Q2's current and temperature.
+\end{enumerate}
+
+\section{Open items}\label{sec:open}
+\begin{center}\small\begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}p{3.5cm} Y@{}}\toprule
+& Item & What is needed\\\midrule
+1 & STM32 pins for J4 & The circuit document names PA0 and PA1 on the Bluepill, but its first page relies on the Blackpill. On the Blackpill PA1 drives the green light and PA0 is the on-board key, and the wiring guide says no pins are left if the NeoPixel bars connect there too. Choose the board and pins. J4 can stay empty until then; the button works without it\\\addlinespace
+2 & Firmware & Read \net{BTN\_N}, and drive \net{KILL} high to shut down. It must stay low from reset\\\addlinespace
+3 & Lift current & Not measured yet. If Q2 runs too hot, fit a bigger heatsink or a lower-resistance P-channel MOSFET with the same pinout\\\addlinespace
+4 & Lift fuse value & The wiring guide says 15\,A, this design uses 10\,A to protect Q2. The guide needs updating\\\addlinespace
+5 & Robot parts list & This board's parts are not in \texttt{bom/parts.csv} yet\\\addlinespace
+6 & Wiring guide & \texttt{docs/wiring.md} does not show this board yet\\\addlinespace
+7 & Heatsink fit & Its 3D model follows the store's outer size and photos. Check the real part against the board before soldering Q2\\\bottomrule
+\end{tabularx}\end{center}
+
+\section{Files}
+\begin{center}\begin{tabularx}{\linewidth}{@{}l Y@{}}\toprule
+\texttt{power\_latch.pdf} & The original circuit document, unchanged\\
+\texttt{power\_latch.kicad\_pro} & KiCad 10 project: schematic, board and design rules\\
+\texttt{power\_latch\_schematic.pdf} & Schematic, readable without KiCad (also on the next page)\\
+\texttt{power\_latch\_bom.csv} & Parts for one board, with store links\\
+\texttt{power\_latch.step} & 3D model for the mechanical team\\
+\texttt{fab/} & Dated zip for the board manufacturer\\
+\texttt{tools/} & Scripts that generated, routed, simulated and checked the board\\\bottomrule
+\end{tabularx}\end{center}
+
+\begin{landscape}
+\begin{figure}[p]\centering
+\includegraphics[height=.88\textheight,keepaspectratio]{../power_latch_schematic.pdf}
+\caption{Complete schematic as drawn in KiCad.}\end{figure}
+\end{landscape}
+\end{document}

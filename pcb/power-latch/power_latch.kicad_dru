@@ -1,0 +1,25 @@
+(version 1)
+# PDF section 7: 1 mm between battery nets and all other copper.
+(rule battery_1mm
+	(condition "A.NetClass == 'Battery' && B.NetClass != 'Battery' || A.NetClass == 'Battery' && B.NetClass == 'Battery' && A.NetName != B.NetName")
+	(constraint clearance (min 1.0mm)))
+# Lead pitch of SOT-23 / TO-220 makes 1 mm impossible between pads of one part; fab minimum 0.5 mm applies.
+(rule battery_same_part
+	(condition "A.Type == 'Pad' && B.Type == 'Pad' && A.memberOfFootprint('*') && A.Parent == B.Parent")
+	(constraint clearance (min 0.5mm)))
+# Power pour beside a TO-220 lead: the leads are only 0.74 mm apart, and 1 mm here would choke the current path.
+(rule battery_to220_neck
+	(condition "A.Type == 'Zone' && A.NetClass == 'Battery' && B.Type == 'Pad' && (B.memberOfFootprint('Q1') || B.memberOfFootprint('Q2'))")
+	(constraint clearance (min 0.5mm)))
+(rule battery_lead_holes
+	(condition "A.NetClass == 'Battery' && A.Type == 'Pad' && B.NetClass != 'Battery'")
+	(constraint hole_clearance (min 1.0mm)))
+(rule battery_lead_same_part
+	(condition "A.Type == 'Pad' && B.Type == 'Pad' && A.Parent == B.Parent")
+	(constraint hole_clearance (min 0.5mm)))
+(rule thermal_spokes
+	(constraint min_resolved_spokes 1))
+# Un-plated board: vias are hand-soldered wires, both ends must be reachable, so never under a body.
+(rule via_reachable
+	(condition "A.Type == 'Via' && A.intersectsCourtyard('*')")
+	(constraint disallow via))
