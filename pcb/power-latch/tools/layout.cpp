@@ -93,12 +93,12 @@ struct Router{ vector<Pad> pads;vector<R4> bodies;vector<array<D,4>> keep; int N
   for(int c=0;c<2;c++){D cl=(bat(n)||c)?1.:.5;
    auto st=[&](vector<short>&g,int off,const vector<pair<int,D>>&src){ // union stamp
      static thread_local vector<int> seen;static thread_local int tick=0;if((int)seen.size()<2*NC){seen.assign(2*NC,0);}tick++;
-     for(auto&q:src){int x0=q.first%NX,y0=q.first/NX;int m=(int)(q.second/G)+1;for(int y=max(0,y0-m);y<=min(NY-1,y0+m);y++)for(int x=max(0,x0-m);x<=min(NX-1,x0+m);x++)if(hypot(x-x0,y-y0)*G<q.second-1e-9){int k=y*NX+x;if(seen[k]!=tick){seen[k]=tick;g[off+k]+=s;}}}};
+     for(auto&q:src){int x0=q.first%NX,y0=q.first/NX;int m=(int)(q.second/G)+1;D r2=(q.second-1e-9)*(q.second-1e-9)/(G*G);for(int y=max(0,y0-m);y<=min(NY-1,y0+m);y++)for(int x=max(0,x0-m);x<=min(NX-1,x0+m);x++)if((x-x0)*(x-x0)+(y-y0)*(y-y0)<r2){int k=y*NX+x;if(seen[k]!=tick){seen[k]=tick;g[off+k]+=s;}}}};
    vector<pair<int,D>> a[2],v; for(int k:path[n]){int l=k/NC;a[l].push_back({k%NC,cl+TW+.02});v.push_back({k%NC,cl+TW/2+VR+.02});}
    for(int k:vias[n]){for(int l=0;l<2;l++)a[l].push_back({k,cl+TW/2+VR+.02});v.push_back({k,max(cl+2*VR,0.)+.02});}
    st(occ[c][0],0,a[0]);st(occ[c][0],NC,a[1]);st(occ[c][1],0,v);}
  }
- D pres=1;
+ D pres=1; bool hard=false; int left_=0; // hard: never enter occupied cells (used for GND, routed last)
  bool route(int n){ auto T=term[n];path[n].clear();vias[n].clear();if(T.size()<2)return true;int c=bat(n);
   vector<char> inT(2*NC,0);vector<int> comp; vector<char> done(T.size(),0);done[0]=1;comp=T[0];bool ok=true;
   vector<int> owner(2*NC,-1);for(size_t t=0;t<T.size();t++)for(int k:T[t])owner[k]=t;
@@ -106,10 +106,11 @@ struct Router{ vector<Pad> pads;vector<R4> bodies;vector<array<D,4>> keep; int N
    priority_queue<pair<float,int>,vector<pair<float,int>>,greater<>> q;for(int k:comp){d[k]=0;q.push({0,k});}int goal=-1;
    while(!q.empty()){auto[dk,k]=q.top();q.pop();if(dk>d[k])continue;if(owner[k]>=0&&!done[owner[k]]){goal=k;break;}
     int l=k/NC,cc=k%NC,x=cc%NX,y=cc/NX;
-    for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;int X=x+dx,Y=y+dy;if(X<0||Y<0||X>=NX||Y>=NY)continue;int m=id(l,X,Y);if(!okT[n][m])continue;
+    for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;int X=x+dx,Y=y+dy;if(X<0||Y<0||X>=NX||Y>=NY)continue;int m=id(l,X,Y);if(!okT[n][m]||(hard&&occ[c][0][m]))continue;
       float cst=(dx&&dy?1.41421f:1.f)*(1+hist[m])*(1+pres*occ[c][0][m]);if(dk+cst<d[m]){d[m]=dk+cst;pv[m]=k;q.push({d[m],m});}}
-    if(okV[n][cc]){int m=(1-l)*NC+cc;if(okT[n][m]){float cst=40*(1+.2f*(hist[cc]+hist[NC+cc]))*(1+pres*occ[c][1][cc]);if(dk+cst<d[m]){d[m]=dk+cst;pv[m]=k;q.push({d[m],m});}}}
+    if(okV[n][cc]&&!(hard&&occ[c][1][cc])){int m=(1-l)*NC+cc;if(okT[n][m]&&!(hard&&occ[c][0][m])){float cst=40*(1+.2f*(hist[cc]+hist[NC+cc]))*(1+pres*occ[c][1][cc]);if(dk+cst<d[m]){d[m]=dk+cst;pv[m]=k;q.push({d[m],m});}}}
    }
+   if(goal<0&&hard){ok=false;left_++;for(size_t t=0;t<T.size();t++)if(!done[t]){done[t]=1;comp=T[t];break;}continue;} // count islands
    if(goal<0){ok=false;break;}
    done[owner[goal]]=1;for(int k:T[owner[goal]])comp.push_back(k);
    for(int k=goal;k>=0;k=pv[k]){path[n].push_back(k);comp.push_back(k);int p=pv[k];if(p>=0&&p/NC!=k/NC)vias[n].push_back(k%NC);}
@@ -119,15 +120,15 @@ struct Router{ vector<Pad> pads;vector<R4> bodies;vector<array<D,4>> keep; int N
  vector<vector<vector<int>>> segs;
  int conflicts(int n){int c=bat(n),s=0;for(int k:path[n])if(occ[c][0][k]>1||(occ[c][0][k]>0&&false))s++;for(int k:vias[n])if(occ[c][1][k]>1)s++;return s;}
  int conf2(int n){ // occupancy excluding self
-  mark(n,-1);int c=bat(n),s=0;for(int k:path[n])if(occ[c][0][k]>0){s++;}for(int k:vias[n])if(occ[c][1][k]>0)s+=3;mark(n,1);return s;}
+  int c=bat(n),s=0;for(int k:path[n])if(occ[c][0][k]>1)s++;for(int k:vias[n])if(occ[c][1][k]>1)s+=3;return s;} // own stamp counts exactly 1
  int run(int iters,bool verbose){ int M=nets.size();segs.assign(M,{});vector<int> ord(M);iota(ord.begin(),ord.end(),0);
-  sort(ord.begin(),ord.end(),[&](int a,int b){return term[a].size()<term[b].size();});int fail=0,best=1e9;
-  for(int it=0;it<iters;it++){ pres=.3*pow(1.25,min(it,26));int rr=0;fail=0;int tot=0;
+  sort(ord.begin(),ord.end(),[&](int a,int b){return term[a].size()<term[b].size();});int fail=0,best=1e9;bool joined=false;int it0=0,stop=iters;int gn=nid.count("GND")?nid["GND"]:-1;ord.erase(remove(ord.begin(),ord.end(),gn),ord.end());
+  for(int it=0;it<stop;it++){ pres=.3*pow(1.25,min(it-it0,26));int rr=0;fail=0;int tot=0;
    for(int n:ord){ if(term[n].size()<2)continue; if(it>0&&it%15){if(conf2(n)==0)continue;}
      if(it>0)mark(n,-1);segs[n].clear();if(!route(n)){fail++;}mark(n,1);rr++;}
-   for(int n:ord)if(term[n].size()>1){int k=conf2(n);tot+=k;if(k){mark(n,-1);int c=bat(n);for(int p:path[n])if(occ[c][0][p]>0)hist[p]+=.4;for(int v:vias[n])if(occ[c][1][v]>0){hist[v]+=1;hist[NC+v]+=1;}mark(n,1);}}
+   for(int n:ord)if(term[n].size()>1){int k=conf2(n);tot+=k;if(k){int c=bat(n);for(int p:path[n])if(occ[c][0][p]>1)hist[p]+=.4;for(int v:vias[n])if(occ[c][1][v]>1){hist[v]+=1;hist[NC+v]+=1;}}}
    best=min(best,tot+1000*fail);if(verbose&&it%10==0)fprintf(stderr," it%d conf=%d fail=%d\n",it,tot,fail);
-   if(tot==0&&fail==0)return 0; if(it==0&&fail)break; if((it==50&&tot>70)||(it==110&&tot>25))break;}
+   if(tot==0&&fail==0){ if(gn<0||joined)return 0; hard=true;left_=0;segs[gn].clear();bool g=route(gn);hard=false;mark(gn,1);if(verbose)fprintf(stderr," signals done at it%d, GND islands left %d\n",it,g?0:left_);if(g)return 0; joined=true;ord.push_back(gn);mark(gn,-1);segs[gn].clear();route(gn);mark(gn,1);best=1e9;it0=it;stop=min(iters*2,it+iters);continue;} /* then negotiate GND together with the signals */ if(it==0&&fail)break; if((it-it0==50&&tot>70)||(it-it0==110&&tot>25))break;}
   if(fail&&verbose)for(int n:ord){auto g=segs[n].size()+1;if(term[n].size()>1&&g<term[n].size())fprintf(stderr,"  unroutable %s %zu/%zu\n",nets[n].c_str(),g,term[n].size());}
   return best;}
 };
@@ -139,11 +140,12 @@ int main(int c,char**v){ string inf=v[1],outf=v[2];int seed=atoi(v[3]);long it=a
  auto T0=chrono::steady_clock::now();D budget=c>8?atof(v[8]):0;INFL=.45;Placer Q;Q.N=parts.size();Q.C.resize(Q.N);Q.P.resize(Q.N);for(int i=0;i<Q.N;i++)Q.upd(i);
  auto ovl=[&](int i){D s=Q.edge(i);for(int j=0;j<Q.N;j++)if(j!=i)s+=Q.pairc(i,j);return s;};
  while(res>0&&res<220&&chrono::duration<D>(chrono::steady_clock::now()-T0).count()<budget){
-  vector<pair<D,D>> cf;for(size_t n=0;n<nets.size();n++)if(r_->conf2(n)){r_->mark(n,-1);int cc=bat(n);for(int k:r_->path[n])if(r_->occ[cc][0][k]>0)cf.push_back({k%r_->NC%NX*G,k%r_->NC/NX*G});r_->mark(n,1);}
+  vector<pair<D,D>> cf;for(size_t n=0;n<nets.size();n++)if(r_->conf2(n)){int cc=bat(n);for(int k:r_->path[n])if(r_->occ[cc][0][k]>1)cf.push_back({k%r_->NC%NX*G,k%r_->NC/NX*G});}
+  if(cf.empty())for(auto&q:r_->pads)if(q.n>=0&&nets[q.n]=="GND"&&q.layer==0)cf.push_back({q.x,q.y}); // only GND left: make room near its pads
   if(cf.empty())break; auto save=parts;int moved=0;
   for(int t=0;t<400&&moved<2;t++){auto z=cf[rng()%cf.size()];int i=rng()%parts.size();if(parts[i].fixed||hypot(parts[i].x-z.first,parts[i].y-z.second)>6)continue;Part a=parts[i];D o0=ovl(i);
     parts[i].x+=round((U()-.5)*30)/10;parts[i].y+=round((U()-.5)*30)/10;if(U()<.15)parts[i].rot=(parts[i].rot+180)%360;Q.upd(i);if(ovl(i)>max(.02,o0)){parts[i]=a;Q.upd(i);}else moved++;}
-  auto n_=make_unique<Router>();n_->build();int rs=n_->run(70,false);if(rs<=res){if(rs<res)fprintf(stderr," nudge %d\n",rs);res=rs;r_=move(n_);}else{parts=save;for(int i=0;i<Q.N;i++)Q.upd(i);}}
+  auto n_=make_unique<Router>();n_->build();int rs=n_->run(60,false);if(rs<=res){if(rs<res)fprintf(stderr," nudge %d\n",rs);res=rs;r_=move(n_);}else{parts=save;for(int i=0;i<Q.N;i++)Q.upd(i);}}
  Router&r=*r_;int nv=0;D len=0;for(auto&x:r.vias)nv+=x.size();for(auto&x:r.path)len+=x.size()*G;
  fprintf(stderr,"seed %d result=%d vias=%d len=%.0f\n",seed,res,nv,len);
  ofstream o(outf);o<<"RESULT "<<res<<" "<<nv<<" "<<len<<" "<<TW<<"\n";for(auto&p:parts)o<<"PART "<<p.ref<<" "<<p.x<<" "<<p.y<<" "<<p.rot<<"\n";

@@ -1,7 +1,7 @@
 (version 1)
 # PDF section 7: 1 mm between battery nets and all other copper.
 (rule battery_1mm
-	(condition "A.NetClass == 'Battery' && B.NetClass != 'Battery' || A.NetClass == 'Battery' && B.NetClass == 'Battery' && A.NetName != B.NetName")
+	(condition "A.NetClass == 'Battery' && A.NetName != B.NetName")
 	(constraint clearance (min 1.0mm)))
 # Lead pitch of SOT-23 / TO-220 makes 1 mm impossible between pads of one part; fab minimum 0.5 mm applies.
 (rule battery_same_part

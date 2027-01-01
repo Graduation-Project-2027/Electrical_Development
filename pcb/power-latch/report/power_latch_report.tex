@@ -17,7 +17,7 @@
 \begin{center}
 {\LARGE\bfseries Power latch board: design report}\\[4pt]
 {\large LEVERAGE AMR, Graduation Project 2027}\\[4pt]
-Prepared by A. Ismail Elbrolosy \quad|\quad 1 January 2027 \quad|\quad Board revision r1, report revision 2
+Prepared by A. Ismail Elbrolosy \quad|\quad 1 January 2027 \quad|\quad Board revision r2, report revision 3
 \end{center}
 
 \section{Summary}
@@ -26,19 +26,19 @@ The board connects the battery to the robot's two 12\,V converters when a button
 \textbf{Status: designed and checked on the computer. Not built, and not tested on a bench.}
 
 \begin{center}\begin{tabularx}{\linewidth}{@{}l Y@{}}\toprule
-Board & 59 $\times$ 54\,mm, two layers, no plated holes, 30 hand-soldered wire-vias\\
+Board & 59 $\times$ 56\,mm, two layers, no plated holes, 39 hand-soldered wire-vias\\
 Supply & 10S battery, 30 to 42\,V\\
 Current switched & Converter input: 4.3\,A at 42\,V, up to 6.7\,A at 30\,V, for the full 15\,A output at 12\,V\\
 Outputs & \net{SW\_L} to the logic converter (5\,A fuse), \net{SW\_M} to the lift converter (10\,A fuse)\\
-Control & Tap: on in about 70\,ms. Hold: off after about 8\,s (5.6 to 11.3\,s over the chip's tolerance). \net{KILL} high: off in about 6\,ms\\
+Control & Tap: on in about 50\,ms. Hold: off after about 8\,s (5.6 to 11.3\,s over the chip's tolerance). \net{KILL} held high: off in about 10\,ms under load\\
 Current drawn when off & about 0.8\,mA at 36\,V\\
-Checks passed & Schematic rules, layout rules, and schematic-to-board match: no errors\\\bottomrule
+Checks passed & Schematic rules, layout rules with the fab's limits, schematic-to-board match, and a check of the exported fab files: no errors\\\bottomrule
 \end{tabularx}\end{center}
 
 \textbf{Needed from the team lead} (details in section~\ref{sec:open}):
 \begin{enumerate}
 \item Which microcontroller and which two pins connect to J4. The pins named in the circuit document are already taken on the Blackpill.
-\item The lift current with a loaded rack. It decides whether Q2's small heatsink is enough.
+\item A measurement of the battery voltage while the robot brakes hard with a full battery. It must stay below about 50\,V (section~\ref{sec:brake}).
 \end{enumerate}
 
 \begin{figure}[H]\centering
@@ -49,14 +49,14 @@ Checks passed & Schematic rules, layout rules, and schematic-to-board match: no 
 \section{Where it sits in the robot}
 The battery feeds three things through the XT90-S loop key: the hoverboard mainboard, the logic converter and the lift converter. This board sits in the positive wire of the two converters only. The mainboard stays on the battery. It switches off on its own, because the Blackpill loses power and the e-stop relay opens.
 
-The converters' negative wires go straight to the robot's main ground point and do not pass through this board. Its own ground wire carries only control and button-light current.
+The converters' negative wires go straight to the robot's main ground point and do not pass through this board. Its own ground wire carries control and button-light current, and the surge current of D1 and D12. Keep it short: its length limits how well they clamp.
 
 \section{How the circuit works}
 The circuit has three blocks: a power switch (built twice), a latch that remembers ``on'', and a button timer that tells a tap from a hold.
 
 \subsection{Power switch}
 \begin{figure}[H]\centering\resizebox{\linewidth}{!}{\footnotesize\input{fig_switch.tex}}
-\caption{Power switch for the logic converter. The lift copy is identical, with Q2 and its own parts.}\label{fig:switch}\end{figure}
+\caption{Power switch for the logic converter. The lift copy is the same, with Q2, its own parts and its own surge clamp D12.}\label{fig:switch}\end{figure}
 
 Q1 is a P-channel MOSFET in the positive wire. It conducts when its gate is pulled well below the battery voltage.
 
@@ -64,7 +64,7 @@ Q1 is a P-channel MOSFET in the positive wire. It conducts when its gate is pull
 \item \textbf{Turning on.} The latch pulls \net{DRV} to ground. Current through R2 and D2 pulls the gate \net{G1} down. Zener D3 stops it 11\,V below the battery: enough to turn Q1 fully on, and safely under the 20\,V its gate can take.
 \item \textbf{Soft start.} C3 feeds the rising output back to the gate, which limits how fast the output can rise. The simulated ramp takes about 12\,ms, so the converter's input capacitors charge at about 1\,A instead of with a hard surge. C2 keeps Q1 off at the moment the battery is connected.
 \item \textbf{Turning off.} When \net{DRV} is released, R1 pulls up the base of Q3. Q3 then empties C2 quickly, so Q1 passes through its hot, half-on region fast.
-\item \textbf{Surges.} D1 clips spikes on the battery wire, such as those from motor braking. Q1 and Q2 are 100\,V parts, which leaves a wide margin above the 42\,V battery.
+\item \textbf{Surges.} D1 and D12 (P6KE51A) clip short spikes on the two battery wires. There is one on each, so each branch stays protected if the other fuse blows. They start to conduct between 48.5 and 53.6\,V. They cannot absorb the energy of a braking robot (section~\ref{sec:brake}).
 \end{itemize}
 
 \subsection{Latch}
@@ -79,6 +79,8 @@ Q1 is a P-channel MOSFET in the positive wire. It conducts when its gate is pull
 \end{itemize}
 
 There is only one latch. \net{KILL} resets it directly, so the STM32 needs no second latch to shut the system down.
+
+\textbf{\net{KILL} must be held high until the power is gone, never pulsed.} The converters' input capacitors keep \net{SW\_L} up for a while. If \net{KILL} is released while \net{SW\_L} is still above about 17\,V, the latch sets itself again. In simulation with a 0.1\,A load, a 30\,ms pulse came back on and 100\,ms stayed off. With no load even 500\,ms was too short. For the same reason, keep holding the button until the light goes out.
 
 \subsection{Button and hold timer}
 \begin{figure}[H]\centering\resizebox{\linewidth}{!}{\footnotesize\input{fig_timer.tex}}
@@ -111,17 +113,17 @@ The whole circuit was simulated in ngspice at 30, 36 and 42\,V (\texttt{tools/si
 \begin{tikzpicture}
 \begin{axis}[width=.98\linewidth,height=4.4cm,xmin=0,xmax=160,ymin=0,ymax=42,xlabel={Time after pressing the button (ms)},ylabel={SW\_L (V)},grid=major,grid style={gray!20},axis lines=left,label style={font=\small},tick label style={font=\small}]
 \addplot[cA,very thick] table[x expr=(\thisrow{t}-1)*1000,y=swl,col sep=comma]{sim_ramp.csv};
-\node[font=\small,anchor=west,cA] at (axis cs:78,20){12 ms soft start};
+\node[font=\small,anchor=west,cA] at (axis cs:58,20){12 ms soft start};
 \end{axis}
 \end{tikzpicture}
 \caption{Simulation at 36\,V. Top: tap, hold, second tap, then \net{KILL}. Bottom: the soft start after the first tap.}\end{figure}
 
 \begin{center}\begin{tabular}{@{}lrrr@{}}\toprule
 Battery voltage & 30\,V & 36\,V & 42\,V\\\midrule
-On after pressing & 82\,ms & 70\,ms & 62\,ms\\
-Peak input current, logic side & 1.6\,A & 2.2\,A & 2.6\,A\\
+On after pressing & 54\,ms & 50\,ms & 46\,ms\\
+Peak input current, logic side & 1.9\,A & 2.2\,A & 2.6\,A\\
 Off after holding (typical chip) & 8.2\,s & 8.2\,s & 8.2\,s\\
-Off after \net{KILL} & 6\,ms & 6\,ms & 6\,ms\\
+Off after \net{KILL}, 1.2\,A load & 10\,ms & 10\,ms & 10\,ms\\
 Standby current & 0.60\,mA & 0.79\,mA & 0.97\,mA\\\bottomrule
 \end{tabular}\end{center}
 
@@ -129,7 +131,7 @@ With the 40106's extreme switching thresholds the hold time becomes 5.6 or 11.3\
 
 \section{Decisions and reasons}
 \subsection{Taken from the circuit document}
-Values, part numbers and the schematic were kept exactly. The capacitors drawn as pairs got their own references in KiCad: C2a/b are C2 and C12, C3a/b are C3 and C13, C4a/b are C4 and C14, C5a/b are C5 and C15, C11a/b are C11 and C16.
+The circuit and values were kept, with three changes: Q1 and Q2 are SUP75P05-08 instead of IRF5210, D1 is P6KE51A instead of P6KE56A, and D12 is new. Section~\ref{sec:mosfet} explains why. The capacitors drawn as pairs got their own references in KiCad: C2a/b are C2 and C12, C3a/b are C3 and C13, C4a/b are C4 and C14, C5a/b are C5 and C15, C11a/b are C11 and C16.
 
 \subsection{Made for this board}
 \begin{center}\small\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.1cm} Y@{}}\toprule
@@ -138,14 +140,15 @@ No plated holes. A via is a hole with a wire soldered on both sides & The local 
 Through-hole parts connect on the bottom only & With no plating, the top of a lead cannot be relied on. The body also hides it from the iron\\\addlinespace
 SMD parts on top, beside the other parts & One assembly side, and the bottom stays free for wide power copper\\\addlinespace
 Power copper on the bottom, as filled areas & The terminal and MOSFET leads are soldered there, so the full current never passes through a wire-via\\\addlinespace
+D12 has its own ground strip & A 2.2\,mm strip on top takes its surge current straight to the ground side of D1 and J1, with two wire-vias at each end\\\addlinespace
 Solder mask left open over the power copper & A 1.5\,mm\textsuperscript{2} wire can be soldered along it, which adds margin. It is optional at the converters' input current\\\addlinespace
 All tracks at least 0.5\,mm, with 0.5\,mm gaps & The fabrication rules require it. It replaces the 0.3\,mm in the circuit document\\\addlinespace
-1\,mm between battery nets and other copper, 0.5\,mm beside the Q1 and Q2 leads & The leads are too close for 1\,mm. Keeping 1\,mm there cut the current path to 1.5\,mm; allowing 0.5\,mm gives 2.2\,mm\\\addlinespace
+1\,mm between battery nets and other copper, 0.5\,mm between the leads of one part & Required by the circuit document. The leads of the MOSFETs and SOT-23 parts are too close for 1\,mm, so the fab's 0.5\,mm applies there\\\addlinespace
 J3 is two KF128-2.54 blocks instead of KF126-5.0 & Saves board edge. Rated 8\,A, and it carries only button and LED current\\\addlinespace
 J4 is a 2.54\,mm pin header instead of a screw terminal & It carries only signals to the STM32, and a header takes less room\\\addlinespace
-D1 stands upright & Saves space next to J1, where it must sit\\\addlinespace
-Heatsink on Q2 only & Q2 carries the lift. Q1 carries about 1.5\,A and barely warms (section~\ref{sec:heat})\\\addlinespace
-59 $\times$ 54\,mm & Small, but inside the 60 $\times$ 80\,mm budget and with room for the real terminals and the DIP socket. A 51\,mm version did not route in the attempts made with the full power copper\\\bottomrule
+D1 and D12 stand upright & Saves space next to J1, where they must sit. C1 had to move about 20\,mm away to make room, although the circuit document asks for it beside J1. D1 does the clamping there\\\addlinespace
+Heatsink on Q2 only & Q2 carries the lift. With the SUP75P05-08 it is margin, and it leaves room to go back to the IRF5210 (section~\ref{sec:heat})\\\addlinespace
+59 $\times$ 56\,mm & Small, but inside the 60 $\times$ 80\,mm budget. It grew by 2\,mm in revision r2 to fit D12 and the full 1\,mm spacing\\\bottomrule
 \end{tabularx}\end{center}
 
 Every part on the board was listed in stock at Makers Electronics on 1 January 2027. The links are in \texttt{power\_latch\_bom.csv}.
@@ -168,7 +171,7 @@ The width was measured on the real filled copper, not on the drawing (\texttt{to
 Net & Narrowest copper & Rise at 4.3\,A & Rise at 6.7\,A & 6.7\,A on 2\,oz\\\midrule
 \net{BAT\_L} & 3.2\,mm & 6\degC & 15\degC & 5\degC\\
 \net{SW\_L} & 2.2\,mm, at Q1's middle lead & 10\degC & 28\degC & 9\degC\\
-\net{BAT\_M} & 5.1\,mm & 3\degC & 7\degC & 2\degC\\
+\net{BAT\_M} & 5.0\,mm & 3\degC & 7\degC & 2\degC\\
 \net{SW\_M} & 2.2\,mm, at Q2's middle lead & 10\degC & 28\degC & 9\degC\\\bottomrule
 \end{tabular}\end{center}
 
@@ -176,23 +179,43 @@ Net & Narrowest copper & Rise at 4.3\,A & Rise at 6.7\,A & 6.7\,A on 2\,oz\\\mid
 
 The circuit document asks for 5\,mm on \net{SW\_M} and 2.5\,mm on \net{SW\_L}. Both are met except in the last millimetres at the middle MOSFET lead, where the outer leads leave no room. The table already includes those points.
 
-\subsection{MOSFET heat}
-Loss is current squared times resistance. The IRF5210 is 60\,m$\Omega$ at most when cool, taken as 90\,m$\Omega$ when hot.
+\subsection{MOSFET choice and heat}\label{sec:mosfet}
+Loss is current squared times resistance. The circuit document's IRF5210 is 60\,m$\Omega$ at most when cool. At 6.7\,A it would lose 4\,W or more and could pass its 175\degC{} limit on this small heatsink. The SUP75P05-08 has the same package and pin order, costs about the same, and is 8\,m$\Omega$ at most when cool and 14\,m$\Omega$ at 125\degC. The table uses 14\,m$\Omega$ and 62.5\degC/W without a heatsink.
+
+The price is voltage: it is rated 55\,V, not 100\,V. That is 13\,V above a full battery. D1 and D12 were lowered from P6KE56A to P6KE51A to match, because the old part could start as late as 58.8\,V. A strong surge can still exceed 55\,V, since the clamp rises to 70\,V at 8.6\,A. The converters are rated 55\,V too, so the battery line has to stay below that whichever MOSFET is fitted. If it cannot, IRF5210 fits the same holes, but it protects only the switch.
+
+It is an old part, so check each one before soldering: with 10\,V on the gate and 5\,A through it, it should drop about 40\,mV. About 300\,mV means it is not the real part.
 
 \begin{center}\begin{tabularx}{\linewidth}{@{}Y r r Y@{}}\toprule
 Case & Current & Loss & Result\\\midrule
-Q1, logic converter at the wiring guide's load & 1.5\,A & 0.2\,W & About 13\degC{} rise without a heatsink. Fine\\
-Q1, if the logic converter ever ran at full output & 4.3\,A & 1.7\,W & About 100\degC{} rise. Would need a heatsink\\
-Q2, lift converter at full output, full battery & 4.3\,A & 1.7\,W & Needs its heatsink\\
-Q2, lift converter at full output, empty battery & 6.7\,A & 4.0\,W & Hot for this small heatsink. Measure it\\\bottomrule
+Q1, logic converter at the wiring guide's load & 1.5\,A & 0.03\,W & About 2\degC{} rise without a heatsink\\
+Q1, if the logic converter ever ran at full output & 4.3\,A & 0.26\,W & About 16\degC{} rise without a heatsink\\
+Q2, lift converter at full output, full battery & 4.3\,A & 0.26\,W & About 16\degC{} rise, less with its heatsink\\
+Q2, lift converter at full output, empty battery & 6.7\,A & 0.63\,W & About 39\degC{} rise, less with its heatsink\\\bottomrule
 \end{tabularx}\end{center}
 
 The fuses protect the wiring and do not set the working current. The 5\,A fuse on the logic side is also below that converter's full input current on a low battery, which is fine at its real load.
 
+\subsection{Braking and overvoltage}\label{sec:brake}
+The hoverboard motors push current back into the battery line when they brake. Normally the battery absorbs it and the voltage rises only a little. It can rise fast if the battery cannot take the current: the loop key is pulled while moving, the main fuse blows, or the battery's own protection stops charging when full.
+
+While the board is on, such a rise goes straight through Q1 and Q2 to the converters, which are rated 55\,V. D1 and D12 stop only short spikes: each takes under 1\,J, and a 100\,kg robot at 1\,m/s carries 50\,J. The battery line itself has to be kept below about 50\,V:
+\begin{enumerate}
+\item Measure the battery voltage during an e-stop with a full rack and a full battery.
+\item If it climbs, soften the braking in the hoverboard firmware as the voltage nears 43\,V, and check the stopping distance.
+\item If that is not enough, add a brake resistor switched on at about 45\,V, at the hoverboard mainboard. It is not part of this board.
+\item Never pull the loop key while the robot is moving.
+\end{enumerate}
+
+\subsection{Known limit: short circuit at switch-on}
+The soft start limits how fast the output rises, not the current. Switching on into a shorted \net{SW\_M} would probably destroy Q2 before the fuse blows. Check both outputs for shorts before the first power-up and after any rewiring.
+
 \section{Board layout}
 \begin{figure}[H]\centering
 \includegraphics[width=.49\linewidth]{img/top.png}\hfill\includegraphics[width=.49\linewidth]{img/bottom.png}
-\caption{Top (left) and bottom (right, seen from below). The bare copper on the bottom is, from left to right, \net{SW\_L}, \net{SW\_M}, \net{BAT\_M} and \net{BAT\_L}. Pin names are printed next to the connectors.}\label{fig:layout}\end{figure}
+\caption{Top (left) and bottom (right, seen from below). The bare copper on the bottom is, from left to right, \net{SW\_L}, \net{SW\_M}, \net{BAT\_M} and \net{BAT\_L}. Pin names are printed next to the connectors. The picture does not show D12's bare ground pad, but the fab files have it.}\label{fig:layout}\end{figure}
+
+Every wire-via and every lead is free of solder mask, and the three unused pins of U1 have their own pads. \texttt{tools/check\_fab.py} checks this in the exported files, not only in KiCad.
 
 J1, J2 and J3 share one edge, so all wires leave on the same side. Q1 and Q2 stand directly behind them to keep the power path short. The heatsink and Q1's tab are on different live nets and must never touch.
 
@@ -207,10 +230,10 @@ J4 STM32 & \net{BTN\_N} (low when pressed, needs the STM32's pull-up), \net{KILL
 \section{Building and testing it}
 \begin{enumerate}
 \item Order from the zip in \texttt{fab/}: two layers, 1.6\,mm, 1\,oz copper (2\,oz optional), \textbf{no plated holes}.
-\item Solder the 30 wire-vias first, on both sides, and trim them flush. Check each one with a multimeter.
-\item Solder the SMD parts on top, then the through-hole parts from the bottom.
+\item Solder the 39 wire-vias first, on both sides, and trim them flush. Check each one with a multimeter, top ring to bottom ring. If both joints at one end of D12's ground strip are bad, D12 does nothing, with no other sign. The lower of the two between Q2 and Q1 is the only link to Q2's gate.
+\item Solder the SMD parts on top. Screw the heatsink to Q2, because J1 and J2 block the screwdriver later. Put a sleeve on D12's long top lead and keep D12 upright. Then solder the through-hole parts from the bottom.
 \item Optional: solder a 1.5\,mm\textsuperscript{2} wire along each bare power area, from the terminal pin to the MOSFET lead. Start with \net{SW\_M} and \net{BAT\_M}.
-\item Screw the heatsink to Q2 and check that it does not touch Q1.
+\item Check that Q2's heatsink touches neither Q1 nor D12. With a multimeter, check that \net{SW\_L} and \net{SW\_M} are not shorted to GND, and that \net{BAT\_M} is not shorted to \net{SW\_M}. D12's lead touching the heatsink would bypass Q2, and then neither the button nor \net{KILL} could switch the lift off.
 \item Bench supply at 30\,V, limited to 0.1\,A, on \net{BAT\_L} and \net{BAT\_M}. Expect about 10\,V on \net{VSTB} and about 0\,V on both outputs.
 \item Put 4.7\,k$\Omega$, 1\,W from \net{SW\_L} to GND. Tap: \net{SW\_L} goes to 30\,V and stays. Hold: it switches off after 5 to 12\,s and stays off.
 \item Repeat at 42\,V. Then raise the current limit and connect the logic converter, and the lift converter last.
@@ -221,12 +244,13 @@ J4 STM32 & \net{BTN\_N} (low when pressed, needs the STM32's pull-up), \net{KILL
 \begin{center}\small\begin{tabularx}{\linewidth}{@{}r >{\raggedright\arraybackslash}p{3.5cm} Y@{}}\toprule
 & Item & What is needed\\\midrule
 1 & STM32 pins for J4 & The circuit document names PA0 and PA1 on the Bluepill, but its first page relies on the Blackpill. On the Blackpill PA1 drives the green light and PA0 is the on-board key, and the wiring guide says no pins are left if the NeoPixel bars connect there too. Choose the board and pins. J4 can stay empty until then; the button works without it\\\addlinespace
-2 & Firmware & Read \net{BTN\_N}, and drive \net{KILL} high to shut down. It must stay low from reset\\\addlinespace
-3 & Lift current & Not measured yet. If Q2 runs too hot, fit a bigger heatsink or a lower-resistance P-channel MOSFET with the same pinout\\\addlinespace
+2 & Firmware & Read \net{BTN\_N}, and drive \net{KILL} high to shut down and hold it until the power is gone. It must stay low from reset\\\addlinespace
+3 & Lift current & Not measured yet. Check Q2's temperature at the same time\\\addlinespace
 4 & Lift fuse value & The wiring guide says 15\,A, this design uses 10\,A to protect Q2. The guide needs updating\\\addlinespace
 5 & Robot parts list & This board's parts are not in \texttt{bom/parts.csv} yet\\\addlinespace
 6 & Wiring guide & \texttt{docs/wiring.md} does not show this board yet\\\addlinespace
-7 & Heatsink fit & Its 3D model follows the store's outer size and photos. Check the real part against the board before soldering Q2\\\bottomrule
+7 & Braking voltage & Measure it as described in section~\ref{sec:brake}. The converters and the MOSFETs are both rated 55\,V\\\addlinespace
+8 & Heatsink fit & Its 3D model follows the store's outer size and photos. Check the real part against the board before soldering Q2\\\bottomrule
 \end{tabularx}\end{center}
 
 \section{Files}

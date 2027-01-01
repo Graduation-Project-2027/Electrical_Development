@@ -17,12 +17,13 @@ for n in re.split(r'\n\t\t\(net\b',t[t.index('(nets'):])[1:]:
 exec(open(ROOT+'/tools/floorplan.py').read()); _,Z,V=floorplan(W,H)
 us={k.replace(' ','_'):k for k in NI}
 def via(n,x,y):
-    v=pcbnew.PCB_VIA(b); v.SetPosition(P(x,y)); v.SetDrill(FromMM(.9)); v.SetWidth(FromMM(1.8)); v.SetNet(NI[us[n]]); b.Add(v)
+    v=pcbnew.PCB_VIA(b); v.SetPosition(P(x,y)); v.SetDrill(FromMM(.9)); v.SetWidth(FromMM(1.8)); v.SetNet(NI[us[n]])
+    v.SetFrontTentingMode(pcbnew.TENTING_MODE_NOT_TENTED); v.SetBackTentingMode(pcbnew.TENTING_MODE_NOT_TENTED); b.Add(v)   # bare: a wire is soldered on both sides
 TW=.5
 for l in open(lay):
     f=l.split()
     if f[0]=='RESULT': TW=float(f[4])
-    elif f[0]=='PART' and f[1][0]!='V':
+    elif f[0]=='PART' and f[1][0] not in 'VZ':
         r,x,y,rot=f[1:5]; fp,val,ts,fl=comps[r]; lib,n=fp.split(':')
         m=pcbnew.FootprintLoad(f'{ROOT}/{lib}.pretty' if lib=='power_latch' else f'{LIB}/{lib}.pretty',n)
         m.SetFPID(pcbnew.LIB_ID(lib,n)); m.SetReference(r); m.SetValue(val); m.SetPath(pcbnew.KIID_PATH('/'+ts)); m.SetPosition(P(x,y)); m.SetOrientationDegrees(float(rot))
@@ -30,6 +31,7 @@ for l in open(lay):
             if (r,p.GetNumber()) in pn: p.SetNet(NI[pn[r,p.GetNumber()]])
         for k,v in fl.items():
             if k not in('Footprint','Datasheet','Description'): m.SetField(k,v); m.GetField(k).SetVisible(False)
+        if r=='D12': m.FindPadByNumber('2').SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)   # fault current: no thin spokes
         b.Add(m)
     elif f[0]=='VIA': via(*f[1:4])
     elif f[0]=='SEG':
@@ -37,10 +39,19 @@ for l in open(lay):
 ends=[(t.GetNetname().replace(' ','_'),t.GetLayer(),e) for t in b.GetTracks() if t.GetClass()!='PCB_VIA' for e in(t.GetStart(),t.GetEnd())]
 for n,x,y in V:   # reserved vias: keep those joining both layers; bottom-only ones become plain track
     near=[(l,e) for m,l,e in ends if m==n and math.hypot(e.x-P(x,y).x,e.y-P(x,y).y)<FromMM(.9)]
-    if any(l==F_Cu for l,e in near): via(n,x,y)
+    if n=='GND' or any(l==F_Cu for l,e in near): via(n,x,y)   # GND ones carry D12's surge current to the top pour
     elif len(near)>1:
         for l,e in near:
             if e!=P(x,y): k=pcbnew.PCB_TRACK(b); k.SetStart(e); k.SetEnd(P(x,y)); k.SetLayer(l); k.SetWidth(FromMM(TW)); k.SetNet(NI[us[n]]); b.Add(k)
+while True:   # drop stubs left by reserved vias that were not needed
+    T=list(b.GetTracks()); dead=None
+    for t in T:
+        if t.GetClass()=='PCB_VIA': continue
+        for e in(t.GetStart(),t.GetEnd()):
+            if not any(o is not t and o.GetNetCode()==t.GetNetCode() and (o.GetClass()=='PCB_VIA' or o.GetLayer()==t.GetLayer()) and o.HitTest(e) for o in T) and not any(p.GetNetCode()==t.GetNetCode() and p.HitTest(e) for p in b.GetPads()) and not any(n==t.GetNetname() for n,_ in Z): dead=t
+    if dead is None: break
+    b.Delete(dead)
+for x,y in STITCH: via('GND',x,y)
 have=set()
 for s in list(b.GetTracks()):   # tie bottom tracks to the lead itself (pad centre)
     if s.GetClass()=='PCB_VIA' or s.GetLayer()!=B_Cu: continue
@@ -49,6 +60,10 @@ for s in list(b.GetTracks()):   # tie bottom tracks to the lead itself (pad cent
             for p in m.Pads():
                 if p.GetAttribute()==pcbnew.PAD_ATTRIB_PTH and p.GetNetCode()==s.GetNetCode() and p.HitTest(e) and p.GetPosition()!=e and (e.x,e.y) not in have:
                     have.add((e.x,e.y)); k=pcbnew.PCB_TRACK(b); k.SetStart(e); k.SetEnd(p.GetPosition()); k.SetLayer(B_Cu); k.SetWidth(s.GetWidth()); k.SetNet(s.GetNet()); b.Add(k)
+for m in b.GetFootprints():   # unused IC pins: a stub inside the pad makes KiCad keep the bottom copper, so the pin can be soldered
+    for p in m.Pads():
+        if p.GetAttribute()==pcbnew.PAD_ATTRIB_PTH and p.GetNetname().startswith('unconnected-'):
+            c=p.GetPosition(); k=pcbnew.PCB_TRACK(b); k.SetStart(VECTOR2I(c.x-FromMM(.5),c.y)); k.SetEnd(VECTOR2I(c.x+FromMM(.5),c.y)); k.SetLayer(B_Cu); k.SetWidth(FromMM(TW)); k.SetNet(p.GetNet()); b.Add(k)
 def zone(n,layer,pts,pr,clr,solid=True,name=''):
     z=pcbnew.ZONE(b); z.SetLayer(layer); z.SetNet(NI[n]); o=z.Outline(); o.NewOutline()
     for x,y in pts: o.Append(P(x,y))
@@ -57,6 +72,7 @@ def zone(n,layer,pts,pr,clr,solid=True,name=''):
     z.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS); b.Add(z); return z
 for n,p in Z: zone(n,B_Cu,p,10,.5)   # 1 mm to other nets comes from the .kicad_dru rules
 e=1.05; full=[(e,e),(W-e,e),(W-e,H-e),(e,H-e)]
+a,c,d,f=TOPGND; zone('GND',F_Cu,[(a,c),(d,c),(d,f),(a,f)],5,.5,True,'GND_surge')
 zone('GND',B_Cu,full,0,.5,False,'GND_B'); zone('GND',F_Cu,full,0,.5,False,'GND_F')
 import math
 for m in b.GetFootprints():   # leads are not soldered on top: keep the top pour off every lead hole
@@ -109,25 +125,33 @@ for r,d in pinname.items():
         label('GND KILL BTN',cs,pcbnew.B_SilkS,.8); label('BTN KILL GND',cs,pcbnew.F_SilkS,.8); continue
     for p in m.Pads():
         c=p.GetPosition(); x,y=mm(c.x)-OX,mm(c.y)-OY; n=d[p.GetNumber()]
-        label(n,[(x+dx,y+dy,a) for a in((90,) if r in('J3','J4') else (0,90)) for dy in((-2.35,-2.6) if r in('J1','J2') else (2.3,2.6,3,3.4,3.8,-2.3,-2.6,-3,-3.4,-3.8)) for dx in(0,.3,-.3)],pcbnew.B_SilkS,.9 if r!='J3' else .8)
+        label(n,[(x+dx,y+dy,a) for a in((90,) if r in('J3','J4') else (0,90)) for dy in((-2.35,-2.6) if r in('J1','J2') else (2.3,2.6,3,3.4,3.8,-2.3,-2.6,-3,-3.4,-3.8)) for dx in(0,.3,-.3)]+[(x+dx,y+dy/10,a) for a in(0,90) for dy in(*range(18,45),*range(-45,-17)) for dx in(0,.5,-.5,1,-1,1.5,-1.5)],pcbnew.B_SilkS,.9 if r!='J3' else .8)
         if r=='J4': label(n,[(x+dx,y-dy,90) for dy in(3.2,3.5,3.8,4.2,4.6) for dx in(0,.3,-.3,.6,-.6)],pcbnew.F_SilkS,.8)
-for m in sorted(b.GetFootprints(),key=lambda m:-len(list(m.Pads()))):
-    r=m.GetReference(); t=m.Reference(); style(t,.8); t.SetKeepUpright(True)
-    if r[0]=='H': t.SetLayer(pcbnew.F_Fab); continue
-    x0,y0,x1,y1=body[r]; cx,cy=(x0+x1)/2,(y0+y1)/2; ok=False; n=len(r)*.36+.25
-    oth=[v for k,v in body.items() if k!=r]
-    c=[]
-    for o in(0,.2,.5,.9,1.4):
-        for sh in(0,.5,-.5,1,-1,1.6,-1.6)+((4,-4,6,-6,8,-8,10,-10) if r in('J1','J2') else ()): c+=[(cx+sh,y0-.65-o,0),(cx+sh,y1+.65+o,0),(x0-.65-o,cy+sh,90),(x1+.65+o,cy+sh,90),(x0-n-o,cy+sh,0),(x1+n+o,cy+sh,0)]
-    for o in(0,.5,.9,1.4):
-        for sh in(2.3,-2.3,3,-3): c+=[(cx+sh,y0-.65-o,0),(cx+sh,y1+.65+o,0),(x0-.65-o,cy+sh,90),(x1+.65+o,cy+sh,90)]
-    for x,y,a in c:
-        t.SetPosition(P(x,y)); t.SetTextAngleDegrees(a); bx=box(t.GetBoundingBox(),.02)
-        if inside(bx) and not any(hit(bx,o) for o in top+oth): top.append(bx); ok=True; break
-    if not ok: t.SetPosition(P(cx,cy)); t.SetTextAngleDegrees(0); print('ref under body:',r)
-label('POWER LATCH r1',[(x/2,y/2,0) for y in range(int(2*H)-4,40,-1) for x in range(16,int(2*W)-16)],pcbnew.B_SilkS,1.0)
+dist=lambda a,c:math.hypot(max(a[0]-c[2],c[0]-a[2],0),max(a[1]-c[3],c[1]-a[3],0))
+def spots(r,sz):   # free places for a reference, nearest first, and always closer to its own part than to any other
+    x0,y0,x1,y1=body[r]; w=len(r)*sz*.46+.05; h=sz/2+.08; out=[]; near=[v for k,v in body.items() if k!=r and dist(v,body[r])<9]; ob=[o for o in top if dist(o,body[r])<5]
+    for i in range(int((x0-4)*5),int((x1+4)*5)):
+        for j in range(int((y0-4)*5),int((y1+4)*5)):
+            for a in(0,90):
+                x,y=i/5,j/5; bx=(x-w,y-h,x+w,y+h) if not a else (x-h,y-w,x+h,y+w); d=dist(bx,body[r])
+                if d<.1 or d>3 or not inside(bx) or any(hit(bx,o) for o in ob) or any(dist(bx,v)<max(.1,d+.15) for v in near): continue
+                out.append((d+.1*abs(x-(x0+x1)/2)+.1*abs(y-(y0+y1)/2),x,y,a,bx))
+    return sorted(out)
+todo={m.GetReference():m for m in b.GetFootprints()}
+for r in [r for r in todo if r[0]=='H']: todo.pop(r).Reference().SetLayer(pcbnew.F_Fab)
+sp={r:spots(r,.8) or spots(r,.7) for r in todo}; small={r for r in todo if not spots(r,.8)}
+while todo:   # the part with the fewest choices goes first
+    r=min(todo,key=lambda k:len(sp[k])); t=todo.pop(r).Reference(); t.SetKeepUpright(True)
+    if not sp[r]: style(t,.7); x0,y0,x1,y1=body[r]; t.SetPosition(P((x0+x1)/2,(y0+y1)/2)); print('ref under body:',r); continue
+    _,x,y,a,bx=sp[r][0]; style(t,.7 if r in small else .8); t.SetPosition(P(x,y)); t.SetTextAngleDegrees(a); top.append(bx)
+    for k in todo:   # only neighbours lose choices
+        if dist(body[k],bx)<6: sp[k]=spots(k,.8); small.discard(k); sp[k]=sp[k] or small.add(k) or spots(k,.7)
+label('POWER LATCH r2',[(x/2,y/2,0) for y in range(int(2*H)-4,40,-1) for x in range(16,int(2*W)-16)],pcbnew.B_SilkS,1.0)
 out=ROOT+'/power_latch.kicad_pcb'; pcbnew.SaveBoard(out,b)
-import subprocess,tempfile   # pcbnew's filler ignores .kicad_dru, kicad-cli applies it
+import subprocess,tempfile
+rules=lambda:subprocess.run([sys.executable,ROOT+'/tools/rules.py'],check=True)   # SaveBoard resets the .kicad_pro rules, so write them again after every save
+rules()
+  # pcbnew's filler ignores .kicad_dru, kicad-cli applies it
 subprocess.run([os.path.expanduser('~/.apps/kicad-mcp/bin/kicad-cli'),'pcb','drc','--refill-zones','--save-board','-o',os.path.join(tempfile.gettempdir(),'power_latch_fill.rpt'),out],check=True,stdout=subprocess.DEVNULL)
 b=pcbnew.LoadBoard(out)
 for z in b.Zones():   # bare power copper: solder a 1.5 mm2 wire along it (see README)
@@ -141,4 +165,4 @@ for z in b.Zones():   # bare power copper: solder a 1.5 mm2 wire along it (see R
     f.Fracture()
     for i in range(f.OutlineCount()):
         q=pcbnew.SHAPE_POLY_SET(f.Outline(i)); g=pcbnew.PCB_SHAPE(b,pcbnew.SHAPE_T_POLY); g.SetPolyShape(q); g.SetFilled(True); g.SetWidth(0); g.SetLayer(pcbnew.B_Mask); b.Add(g)
-pcbnew.SaveBoard(out,b); print('tracks',len(b.GetTracks()),'zones',len(b.Zones()))
+pcbnew.SaveBoard(out,b); rules(); print('tracks',len(b.GetTracks()),'zones',len(b.Zones()))

@@ -26,4 +26,5 @@ with open(out,'w') as o:
             w,h=(6.4,6.4) if np else (mm(s.x),mm(s.y)); w,h=(h,w) if round(p.GetOrientationDegrees())%180 else (w,h)
             o.write(f' {p.GetNumber() or "0"} {(pn.get((r,p.GetNumber())) or "-").replace(" ","_")} {2 if np else 1 if d else 0} {mm(q.x):.4f} {mm(q.y):.4f} {w:.3f} {h:.3f} {d}\n')
     for i,(n,x,y) in enumerate(V): o.write(f'PART V{i} 1 {x} {y} 0 1 -1 -1 1 1 2\n 1 {n} 0 0 0 2 2 0\n 1 {n} 1 0 0 2 2 0.9\n')
+    a,b,c,d=TOPGND; o.write(f'PART Z0 1 {(a+c)/2} {(b+d)/2} 0 1 {(a-c)/2} {(b-d)/2} {(c-a)/2} {(d-b)/2} 1\n 1 GND 0 0 0 {c-a} {d-b} 0\n')
     for n,p in Z: o.write(f'ZONE {n} {len(p)} '+' '.join(f'{a} {b}' for a,b in p)+'\n')
