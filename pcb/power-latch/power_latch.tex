@@ -1,0 +1,155 @@
+\documentclass[10pt,a4paper,landscape]{article}
+\usepackage[margin=1.3cm]{geometry}
+\usepackage[T1]{fontenc}\usepackage{lmodern,booktabs,tabularx,multicol}
+\usepackage[american,siunitx]{circuitikz}
+\ctikzset{bipoles/length=0.95cm,tripoles/mos style/arrows}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}\pagestyle{plain}
+\newcommand{\net}[1]{\texttt{\small #1}}
+\usepackage{xcolor}\usepackage[colorlinks,urlcolor=blue!60!black]{hyperref}
+\begin{document}
+{\Large\bfseries Power latch board for the LEVERAGE AMR}\hfill Simulated, not yet built
+
+One momentary button switches both battery converters. The hoverboard mainboard stays on the battery; it turns off because the Blackpill loses power and the e-stop relay opens. Points with the same net name are connected.
+
+\subsection*{1. Power switch (build it twice)}
+\begin{center}
+\begin{circuitikz}[scale=0.92,transform shape]
+\draw (-3.6,8) node[left]{XT90-S +} to[fuse,l=F1 5\,A] (-1,8) -- (11,8);
+\node[above] at (0.4,8){\net{BAT\_L}};
+\draw (-1,8) to[zzDo,invert,l_=D1 P6KE56A] (-1,5.2) node[ground]{};
+\draw (0.8,8) to[R,l_=R1 470k,*-*] (0.8,6) to[R,l_=R2 470k] (0.8,3.2) -- (0.8,2.6) node[below]{\net{DRV}};
+\draw (0.8,6) -- (3.2,6);
+\node[right] at (0.85,6.3){\net{N1}};
+\draw (2.2,4) to[D,l_=D2,*-*] (2.2,6);
+\node[npn](Q3) at (4.05,6){}; \draw (3.2,6)--(Q3.B); \node[right] at (4.1,6){Q3};
+\draw (Q3.C)--(4.05,8) node[circ]{}; \draw (Q3.E)--(4.05,4) node[circ]{};
+\draw (6.3,4) to[zDo,l=D3 11\,V,*-*] (6.3,8);
+\draw (7.8,8) to[C,l=C2 1$\mu$F (a+b),*-*] (7.8,4);
+\draw (2.2,4)--(9.7,4); \node[below] at (5,4){\net{G1}};
+\node[pigfete,anchor=G](Q1) at (9.9,4){}; \draw (9.7,4)--(Q1.G);
+\draw (Q1.S)|-(11,8); \draw (Q1.D)--++(0,-1.2) coordinate(o); \node[right] at (11.1,4.1){Q1 IRF5210};
+\draw (9,4) to[C,l_=C3 2$\times$47\,nF,*-] (9,2)--(9,2)-|(o); \draw (o)|-(12,2) node[right]{\net{SW\_L} to logic converter IN+};
+\end{circuitikz}
+\end{center}
+D3: cathode on \net{BAT\_L}. D2: anode on \net{G1}, cathode on \net{N1}. Q3: collector on \net{BAT\_L}, base on \net{N1}, emitter on \net{G1}. C2 is 680\,nF and 330\,nF in parallel. C3 is two 47\,nF 1\,kV capacitors in series. C1 (47\,nF 1\,kV) from \net{BAT\_L} to GND, next to D1.
+
+\textbf{Lift copy:} F2 10\,A, R3, R4, Q4, D4, D5, C4, C5 and Q2 replace F1, R1, R2, Q3, D2, D3, C2, C3 and Q1. Its nets are \net{BAT\_M}, \net{N2}, \net{G2} and \net{SW\_M} (to the lift converter IN+). R4 ends on the same \net{DRV} net.
+
+\newpage
+\subsection*{2. Latch}
+\begin{center}
+\begin{circuitikz}[scale=0.92,transform shape]
+\draw (0,5) node[left]{\net{SW\_L}} to[zDo,invert,l=D6 15\,V] (2.4,5) to[R,l=R5 220k] (5,5) -- (15.5,5);
+\node[above] at (9.4,5){\net{GDRV}};
+\draw (0,3.4) node[left]{\net{SET}} to[D,l_=D10] (2.4,3.4) to[R,l_=R13 100k] (5,3.4) -- (5,5) node[circ]{};
+\draw (6.2,5) to[R,l=R6 1M,*-] (6.2,2.4) node[ground]{};
+\draw (7.6,5) to[C,l=C6 330\,nF,*-] (7.6,2.4) node[ground]{};
+\draw (9.75,2.4) node[ground]{} to[zDo,l_=D7 11\,V,-*] (9.75,5);
+\node[nigfete](Q6) at (12,3.4){}; \draw (Q6.D)--(12,5) node[circ]{}; \draw (Q6.S)--(12,2.4) node[ground]{};
+\node[right] at (12.05,3.4){Q6}; \draw (Q6.G)--(10.9,3.4)--(10.9,1.6) node[below]{\net{KILL\_G}};
+\node[nigfete](Q7) at (14.6,3.4){}; \draw (Q7.D)--(14.6,5) node[circ]{}; \draw (Q7.S)--(14.6,2.4) node[ground]{};
+\node[right] at (14.65,3.4){Q7}; \draw (Q7.G)--(13.5,3.4)--(13.5,1.6) node[below]{\net{FORCE}};
+\node[nigfete,anchor=G](Q5) at (16.6,5){}; \draw (15.5,5)--(Q5.G); \draw (Q5.D)--++(0,0.7) node[above]{\net{DRV}}; \draw (Q5.S)--++(0,-0.6) node[ground]{}; \node[right] at (17.7,5){Q5 2N7002};
+\end{circuitikz}
+\end{center}
+D6: cathode on \net{SW\_L}. D7: cathode on \net{GDRV}. Q6 is a BSS138, Q7 a 2N7002. \net{KILL} from the Bluepill goes through R7 (1k) to \net{KILL\_G}; R8 (100k) from \net{KILL\_G} to GND.
+
+\subsection*{3. Button and hold timer}
+\begin{center}
+\begin{circuitikz}[scale=0.92,transform shape]
+\draw (-0.6,6) node[left]{\net{BAT\_L}} to[R,l=R9 33k] (2,6) -- (5.6,6) node[right]{\net{VSTB} (10\,V)};
+\draw (2,3.6) node[ground]{} to[zDo,l=D8 10\,V,-*] (2,6);
+\draw (3.3,6) to[C,l=C7 4.7$\mu$F,*-] (3.3,3.6) node[ground]{};
+\draw (5.2,6) to[R,l=R10 100k,*-*] (5.2,3.2);
+\draw (5.2,5.6)--(7.25,5.6) to[C,l=C9 330\,nF] (7.25,3.2);
+\draw (5.2,3.2) to[R,l_=R11 1k] (5.2,1) to[push button,l_=S1 (NO)] (5.2,-0.9) node[ground]{};
+\node[below right] at (5.2,3.2){\net{SW\_N}};
+\node[not port,anchor=in](A) at (7.6,3.2){}; \draw (5.2,3.2)--(A.in 1); \node[above] at (A.north){U1A};
+\draw (A.out)--(10.4,3.2) node[circ]{} node[above right]{\net{PRESS}} coordinate(P);
+\draw (P)--(10.4,5.2) to[C,l=C10 2.2$\mu$F] (12.8,5.2)--(16,5.2) node[right]{\net{SET}};
+\draw (13.2,5.2) to[R,l_=R12 470k,*-] (13.2,3.1) node[ground]{};
+\draw (14.9,3.1) node[ground]{} to[D,l_=D9,-*] (14.9,5.2);
+\draw (P)--(10.4,1.1) to[R,l=R14 1M,*-*] (13.2,1.1);
+\draw (13.2,1.1)--(13.2,0) to[D,l=D11] (10.4,0)--(10.4,1.1);
+\draw (14.2,1.1) to[C,l=C11 2$\times$4.7$\mu$F,*-] (14.2,-0.9) node[ground]{};
+\node[not port,anchor=in](B) at (15.2,1.1){}; \draw (13.2,1.1)--(B.in 1); \node[above] at (B.north){U1B};
+\node[not port,anchor=in](C) at (17.6,1.1){}; \draw (B.out)--(C.in 1); \node[above] at (C.north){U1C};
+\draw (C.out)--++(0.3,0) node[right]{\net{FORCE}};
+\end{circuitikz}
+\end{center}
+D9: cathode on \net{SET}. C11 is two 4.7\,$\mu$F in parallel. D11: anode on the C11 side, cathode on \net{PRESS}. U1 (CD40106B) runs from \net{VSTB} with C8 (47\,nF) at its supply pins; tie the inputs of the three spare gates to GND. Q8 (BSS138): gate on \net{PRESS}, source on GND, drain to \net{BTN\_N}.
+
+\newpage
+\subsection*{4. Order list, Makers Electronics}
+All listed as in stock on 31 December 2026. Part names are links to the store. ``Need'' is for one board; ``Order'' includes spares.
+
+{\footnotesize\begin{tabularx}{\linewidth}{@{}l r r l X r r@{}}\toprule
+Reference & Need & Order & Part & Package and notes & EGP each & EGP\\\midrule
+Q1, Q2 & 2 & \textbf{3} & \href{https://makerselectronics.com/product/irf5210-p-channel-power-mosfet-tran/}{IRF5210 P-MOSFET} & TO-220, through-hole. Tab = drain: the two tabs must not touch & 35 & 105\\
+for Q2 & 1 & \textbf{1} & \href{https://makerselectronics.com/product/aluminium-heatsink-20x15x10mm/}{Heatsink 20$\times$15$\times$10 mm} & Screwed to Q2 & 3.5 & 3.5\\
+Q3, Q4 & 2 & \textbf{5} & \href{https://makerselectronics.com/product/mmbt3904lt1g-40v-400-1ma1-0v-225mw-200ma-npn-sot-23-bipolar-transistor-smd/}{MMBT3904LT1G} & SOT-23 & 2 & 10\\
+Q5, Q7 & 2 & \textbf{5} & \href{https://makerselectronics.com/product/2n7002k-7002-n-channel-mosfet-smd-60v-340ma-0-35w-1-7\%cf\%894-5v-sot-23/}{2N7002K} & SOT-23 & 1.5 & 7.5\\
+Q6, Q8 & 2 & \textbf{5} & \href{https://makerselectronics.com/product/bss138-smd-mosfet-transistor-50v-220ma-1-7\%cf\%8910v220ma-350mw-n-channel-sot-23/}{BSS138} & SOT-23 & 2.5 & 12.5\\
+U1 & 1 & \textbf{2} & \href{https://makerselectronics.com/product/40106-ic-cmos-hex-schmitt-triggers/}{40106} & DIP-14. Not a 74HC14 & 8 & 16\\
+for U1 & 1 & \textbf{1} & \href{https://makerselectronics.com/product/ic-socket-77-base-14-pin/}{14-pin IC socket} & DIP-14 & 1.5 & 1.5\\
+D1 & 1 & \textbf{2} & \href{https://makerselectronics.com/product/esd-suppressors-tvs-diodes-600w-56v-uni-directional-p6ke56a-e3-73/}{P6KE56A, unidirectional} & DO-15, through-hole. Cathode to BAT\_L & 2 & 4\\
+D2, D4, D9, D10, D11 & 5 & \textbf{10} & \href{https://makerselectronics.com/product/goodwork-1n4148w-t4-smd-switching-diode-sod-123/}{1N4148W} & SOD-123 & 1 & 10\\
+D3, D5, D7 & 3 & \textbf{6} & \href{https://makerselectronics.com/product/mm1z11v-wg-zener-diode-smd-single-10-4v11-6v-500mw-11v-sod-123/}{MM1Z11, 11 V zener} & SOD-123 & 0.9 & 5.4\\
+D6 & 1 & \textbf{3} & \href{https://makerselectronics.com/product/mm1z15-wj-zener-diode-smd-single-13-8v15-6v-500mw-15v-sod-123/}{MM1Z15, 15 V zener} & SOD-123 & 0.9 & 2.7\\
+D8 & 1 & \textbf{3} & \href{https://makerselectronics.com/product/mm1z10-wf-zener-diode-smd-single-9-4v10-6v-500mw-10v-sod-123/}{MM1Z10, 10 V zener} & SOD-123 & 0.9 & 2.7\\
+R1, R2, R3, R4, R12 & 5 & \textbf{10} & \href{https://makerselectronics.com/product/chip-resistor-smd-470k\%cf\%89-\%c2\%b11-250mw-1206/}{470k 1\,\%} & 1206 & 0.3 & 3\\
+R5 & 1 & \textbf{5} & \href{https://makerselectronics.com/product/chip-resistor-smd-220k\%cf\%89-\%c2\%b11-250mw-1206/}{220k 1\,\%} & 1206 & 0.3 & 1.5\\
+R9 & 1 & \textbf{5} & \href{https://makerselectronics.com/product/chip-resistor-smd-33k\%cf\%89-\%c2\%b11-250mw-1206/}{33k 1\,\%} & 1206 & 0.3 & 1.5\\
+R6, R14 & 2 & \textbf{5} & \href{https://makerselectronics.com/product/chip-resistor-smd-1m\%cf\%89-\%c2\%b11-250mw-1206/}{1M 1\,\%} & 1206 & 0.3 & 1.5\\
+R8, R10, R13 & 3 & \textbf{10} & \href{https://makerselectronics.com/product/chip-resistor-smd-100k\%cf\%89-\%c2\%b11-250mw-1206/}{100k 1\,\%} & 1206 & 0.3 & 3\\
+R7, R11 & 2 & \textbf{5} & \href{https://makerselectronics.com/product/chip-resistor-smd-1k\%cf\%89-\%c2\%b11-0-25w-\%c2\%b1100ppm-\%e2\%84\%83-1206/}{1k 1\,\%} & 1206 & 0.3 & 1.5\\
+C1, C3a, C3b, C5a, C5b & 5 & \textbf{8} & \href{https://makerselectronics.com/product/multilayer-ceramic-capacitors-mlcc-smd-smt-47nf-\%c2\%b110-x7r-1kv-1206/}{47 nF \textbf{1 kV} X7R} & 1206. Not the 50 V one & 2.5 & 20\\
+C2a, C4a & 2 & \textbf{4} & \href{https://makerselectronics.com/product/multilayer-ceramic-capacitors-mlcc-smd-smt-680nf-\%c2\%b110-50v-1206/}{680 nF 50 V} & 1206 & 3.25 & 13\\
+C2b, C4b, C6, C9 & 4 & \textbf{6} & \href{https://makerselectronics.com/product/multilayer-ceramic-capacitors-mlcc-smd-smt-330nf-\%c2\%b110-50v-1206/}{330 nF 50 V} & 1206 & 2.25 & 13.5\\
+C10 & 1 & \textbf{2} & \href{https://makerselectronics.com/product/multilayer-ceramic-capacitors-mlcc-smd-smt-2-2uf-\%c2\%b110-50v-1206/}{2.2 $\mu$F 50 V} & 1206 & 3 & 6\\
+C7, C11a, C11b & 3 & \textbf{5} & \href{https://makerselectronics.com/product/multilayer-ceramic-capacitors-mlcc-smd-smt-4-7uf-\%c2\%b110-50v-1206/}{4.7 $\mu$F 50 V} & 1206 & 3 & 15\\
+C8 & 1 & \textbf{3} & \href{https://makerselectronics.com/product/multilayer-ceramic-capacitors-mlcc-smd-smt-47nf-\%c2\%b110-x7r-50v-1206/}{47 nF 50 V} & 1206 & 2 & 6\\
+F3 & 1 & \textbf{2} & \href{https://makerselectronics.com/product/resettable-fuses-ptc-30v-100ma-wt-1206-010-smd/}{0.1 A 30 V resettable fuse} & 1206 & 3 & 6\\
+J1, J2 & 2 & \textbf{2} & \href{https://makerselectronics.com/product/terminal-block-3-pin-kf128-7-5mm-300v-16a-7-5mm/}{KF128-7.5 terminal, 3 pin} & 16 A, 7.5 mm pitch & 6 & 12\\
+J3 (two side by side) & 2 & \textbf{2} & \href{https://makerselectronics.com/product/kf126-5-0-2p-green-terminal-block/}{KF126-5.0 terminal, 2 pin} & 5 mm pitch & 3.25 & 6.5\\
+J4 & 1 & \textbf{1} & \href{https://makerselectronics.com/product/kf128-5-0-3p-terminal-block-3-pin-3/}{KF128-5.0 terminal, 3 pin} & 5 mm pitch & 5.5 & 5.5\\
+S1 & 1 & \textbf{1} & \href{https://makerselectronics.com/product/metal-momentary-push-switch-on-off/}{16 mm button, \textbf{12V DC, White}} & Choose 12V DC on the page & 95 & 95\\
+signal wires & 3 & \textbf{3} & \href{https://makerselectronics.com/product/flexible-tinned-copper-silicone-wire-awg-24-1m/}{24 AWG silicone wire, 1 m} & Metres. Change to suit your distances & 26 & 78\\
+for F1, F2 & 2 & \textbf{2} & \href{https://makerselectronics.com/product/rt18-32x-fuse-holders-500v32a-10x38/}{RT18-32X fuse holder} & For 10$\times$38 mm fuses & 65 & 130\\
+\midrule & & & \textbf{Total} & before shipping & & \textbf{599}\\\bottomrule\end{tabularx}}
+
+\newpage
+\subsection*{5. Order elsewhere}
+\begin{tabularx}{\linewidth}{@{}l r X@{}}\toprule
+F1 & 1 + 2 spares & Fuse, 10$\times$38\,mm, 5\,A, gPV type, rated 1000\,V DC (solar shop)\\
+F2 & 1 + 2 spares & Fuse, 10$\times$38\,mm, 10\,A, gPV type, rated 1000\,V DC (solar shop)\\
+Battery wire & to measure & 1.5\,mm$^2$ or thicker, stranded, for BAT\_L, BAT\_M, SW\_L and SW\_M\\
+PCB & 1 & Two layers, about 6$\times$8\,cm, 2\,oz copper if the price allows\\\bottomrule
+\end{tabularx}
+
+\subsection*{6. Connectors}
+\begin{tabularx}{\linewidth}{@{}l X@{}}\toprule
+J1 battery & \net{BAT\_L} (from F1), \net{BAT\_M} (from F2), GND (thin wire to the main ground point)\\
+J2 converters & \net{SW\_L} to logic converter IN+, \net{SW\_M} to lift converter IN+, \net{+12V} coming back from the logic converter's output (thin wire, feeds the ring through F3)\\
+J3 button & Contact NO to R11 (the S1 position in section 3), contact C to GND, ring + from F3, ring $-$ to GND\\
+J4 Bluepill & \net{BTN\_N} to PA0 (internal pull-up, low = pressed), \net{KILL} to PA1 (high = switch off), GND. Can stay empty until the firmware exists\\\bottomrule
+\end{tabularx}
+The converters' negative wires go straight to the main ground point, not through this board.
+
+\subsection*{7. PCB layout}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \net{BAT\_M} and \net{SW\_M}: copper areas or tracks at least 5\,mm wide. \net{BAT\_L} and \net{SW\_L}: at least 2.5\,mm. Everything else: 0.3\,mm.
+\item At least 1\,mm between any battery net and other copper. Pour GND on the bottom layer.
+\item Put D3, C2, C3 and Q3 close to Q1, and D5, C4, C5 and Q4 close to Q2. Put D1 and C1 next to J1.
+\item Check each symbol's pin order against the datasheet. IRF5210 is gate, drain, source; SOT-23 parts are gate/base 1, source/emitter 2, drain/collector 3.
+\item On U1, pin 14 is \net{VSTB} and pin 7 is GND. Spare gate inputs go to GND; leave spare outputs open.
+\end{itemize}
+
+\subsection*{8. First test, before it goes in the robot}
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item Bench supply at 30\,V, limited to 0.1\,A, on \net{BAT\_L} and \net{BAT\_M}. Nothing on the outputs. \net{VSTB} should read about 10\,V, and \net{SW\_L} and \net{SW\_M} should stay near 0\,V.
+\item Put a 4.7\,k$\Omega$, 1\,W resistor from \net{SW\_L} to GND. Tap the button: \net{SW\_L} should jump to 30\,V and stay there.
+\item Hold the button: \net{SW\_L} should switch off after about 5 to 12\,s and stay off when you let go.
+\item Repeat at 42\,V. Then raise the current limit and connect the logic converter alone, and the lift converter last.
+\end{enumerate}
+\end{document}
