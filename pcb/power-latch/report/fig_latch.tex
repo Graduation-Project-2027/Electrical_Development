@@ -1,0 +1,14 @@
+% Copied from ../power_latch.tex
+\begin{circuitikz}[scale=0.92,transform shape]
+\draw (0,5) node[left]{\net{SW\_L}} to[zDo,invert,l=D6 15\,V] (2.4,5) to[R,l=R5 220k] (5,5) -- (15.5,5);
+\node[above] at (9.4,5){\net{GDRV}};
+\draw (0,3.4) node[left]{\net{SET}} to[D,l_=D10] (2.4,3.4) to[R,l_=R13 100k] (5,3.4) -- (5,5) node[circ]{};
+\draw (6.2,5) to[R,l=R6 1M,*-] (6.2,2.4) node[ground]{};
+\draw (7.6,5) to[C,l=C6 330\,nF,*-] (7.6,2.4) node[ground]{};
+\draw (9.75,2.4) node[ground]{} to[zDo,l_=D7 11\,V,-*] (9.75,5);
+\node[nigfete](Q6) at (12,3.4){}; \draw (Q6.D)--(12,5) node[circ]{}; \draw (Q6.S)--(12,2.4) node[ground]{};
+\node[right] at (12.05,3.4){Q6}; \draw (Q6.G)--(10.9,3.4)--(10.9,1.6) node[below]{\net{KILL\_G}};
+\node[nigfete](Q7) at (14.6,3.4){}; \draw (Q7.D)--(14.6,5) node[circ]{}; \draw (Q7.S)--(14.6,2.4) node[ground]{};
+\node[right] at (14.65,3.4){Q7}; \draw (Q7.G)--(13.5,3.4)--(13.5,1.6) node[below]{\net{FORCE}};
+\node[nigfete,anchor=G](Q5) at (16.6,5){}; \draw (15.5,5)--(Q5.G); \draw (Q5.D)--++(0,0.7) node[above]{\net{DRV}}; \draw (Q5.S)--++(0,-0.6) node[ground]{}; \node[right] at (17.7,5){Q5 2N7002};
+\end{circuitikz}

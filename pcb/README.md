@@ -1,7 +1,7 @@
 # Boxes and hand wiring
 
-Two boxes (Pi box and STM32 box) connect the bought modules, plus hand wiring at the hoverboard. No
-board has been drawn yet. This page lists what each must carry, taken from
+Two boxes (Pi box and STM32 box) connect the bought modules, plus hand wiring at the hoverboard. Only
+the [power latch](#power-latch) has been drawn as a board so far. This page lists what each must carry, taken from
 [../docs/wiring.md](../docs/wiring.md), which wins if the two ever disagree.
 
 Put each board's KiCad project in its own folder here (`pi-box/`, `stm32-box/`), and
@@ -9,6 +9,16 @@ export a PDF of the schematic next to it so it can be read without KiCad. Fabric
 a dated zip under `<board>/fab/`.
 
 RJ45 power pins are the same everywhere: +12 V on pins 5 and 7, ground on 4, 6 and 8.
+
+## Power latch
+
+One button switches the battery feed of both converters: tap for on, hold for off. Designed and
+simulated, not built yet.
+
+- Circuit: [power-latch/power_latch.pdf](power-latch/power_latch.pdf)
+- How it works, the decisions and the open items:
+  [power-latch/report/power_latch_report.pdf](power-latch/report/power_latch_report.pdf)
+- KiCad project, assembly steps and connectors: [power-latch/](power-latch/README.md)
 
 ## Hoverboard end (no custom board)
 
